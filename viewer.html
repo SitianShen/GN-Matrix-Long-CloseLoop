@@ -1,0 +1,1081 @@
+<section id="gn-loop-viewer" aria-label="闭环采集台" data-a11y="title">
+  <header class="app-bar">
+    <div class="identity"><span class="mark" aria-hidden="true">◈</span><div><h1 data-copy="title">闭环采集台</h1><p id="gn-dataset">GN-Matrix-Long-3000</p></div></div>
+    <div class="session-controls">
+      <label class="sr" for="gn-sequence" data-copy="sequence">数据序列</label><select id="gn-sequence"></select>
+      <select id="gn-language" aria-label="界面语言" data-a11y="language"><option value="zh">中文</option><option value="en">English</option></select>
+      <span class="status" id="gn-mode" role="status"><i></i><span>参考回放</span></span>
+    </div>
+  </header>
+  <div class="prompt-bar">
+    <span class="overline" data-copy="promptTitle">文本指令</span>
+    <p id="gn-prompt" dir="auto">等待序列</p>
+    <button id="gn-expand" class="quiet" type="button" aria-controls="gn-prompt" aria-expanded="false">展开</button>
+  </div>
+  <div class="maps">
+    <section class="panel" aria-labelledby="gn-world-title">
+      <div class="panel-head">
+        <div><h2 id="gn-world-title" data-copy="mapTitle">第三视角地图</h2><span id="gn-map-meta" class="sub">等待地图</span></div>
+        <div class="view-actions"><button id="gn-follow" class="quiet" data-copy="follow" type="button" aria-pressed="false">跟随 Ego</button><button id="gn-view" class="quiet" data-copy="reset" type="button">复位视角</button></div>
+      </div>
+      <div class="scene">
+        <canvas id="gn-world" role="img" aria-label="可旋转的第三视角三维点云地图" data-a11y="mapAria"></canvas>
+        <span class="view-note"><i id="gn-delta-key" hidden data-copy="delta">新增</i><span data-copy="orbit">拖动旋转 · 滚轮缩放</span></span>
+        <span class="xyz" aria-hidden="true"><b>Z</b><b>Y</b><b>X</b></span>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="gn-plan-title">
+      <div class="panel-head"><div><h2 id="gn-plan-title" data-copy="planTitle">俯视轨迹</h2><span id="gn-plan-meta" class="sub">等待轨迹</span></div></div>
+      <div class="scene">
+        <canvas id="gn-bev" role="img" aria-label="俯视 Ego、Preview 和 A* Teacher 轨迹" data-a11y="bevAria"></canvas>
+        <div class="legend" aria-label="显示轨迹图层" data-a11y="layers">
+          <button class="layer ego" type="button" data-layer="executed" aria-pressed="true"><i></i>Ego</button>
+          <button class="layer preview" type="button" data-layer="preview" aria-pressed="true"><i></i>Preview</button>
+          <button class="layer teacher" type="button" data-layer="teacher" aria-pressed="true"><i></i>A* Teacher</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="transport" aria-label="采集时间轴" data-a11y="timeline">
+    <button class="play" id="gn-play" type="button">播放</button>
+    <label class="sr" for="gn-time" data-copy="timeInput">查看环境步</label>
+    <div class="timeline">
+      <input type="range" min="0" max="0" value="0" id="gn-time">
+      <div class="events" id="gn-events" aria-label="时间轴事件" data-a11y="timelineEvents"></div>
+    </div>
+    <output id="gn-step" for="gn-time">等待事件</output>
+    <button id="gn-latest" class="quiet" data-copy="latest" type="button" hidden>回到实时</button>
+  </section>
+
+  <section class="event-detail" aria-label="采集事件详情" data-a11y="eventDetails">
+    <div><span class="overline" data-copy="eventTitle">采集事件</span><strong id="gn-event-name"></strong></div>
+    <p id="gn-event-detail" aria-live="polite"></p>
+  </section>
+
+  <section class="comparison panel" aria-labelledby="gn-compare-title">
+    <div class="panel-head">
+      <div><h2 id="gn-compare-title" data-copy="compareTitle">Ego 观测与 Preview 对照</h2><span id="gn-compare-meta" class="sub"></span></div>
+      <span class="sub" data-copy="compareHelp">点击下方预览帧切换候选位姿</span>
+    </div>
+    <div id="gn-compare-grid" class="compare-grid"></div>
+  </section>
+
+  <section class="film panel" aria-labelledby="gn-dit-title">
+    <div class="panel-head">
+      <div><h2 id="gn-dit-title" data-copy="inputs">DiT 输入帧</h2><span id="gn-input-meta" class="sub"></span></div>
+      <div class="policy-info"><span id="gn-policy" class="sub" hidden></span><span id="gn-phase" class="phase"></span></div>
+    </div>
+    <div class="film-grid">
+      <section class="film-row" aria-labelledby="gn-hist-title">
+        <div class="film-head"><h3 id="gn-hist-title"><i class="dot history-dot"></i><span data-copy="history">历史帧</span></h3><span id="gn-history-meta" class="sub"></span></div>
+        <div class="frames" id="gn-history"></div>
+      </section>
+      <section class="film-row" aria-labelledby="gn-prev-title">
+        <div class="film-head"><h3 id="gn-prev-title"><i class="dot preview-dot"></i><span data-copy="preview">预览帧</span></h3><span id="gn-preview-meta" class="sub"></span></div>
+        <div class="frames" id="gn-preview"></div>
+      </section>
+    </div>
+  </section>
+  <dialog id="gn-frame">
+    <div class="frame-dialog">
+      <div class="dialog-head"><strong id="gn-frame-title"></strong><form method="dialog"><button class="quiet" type="submit" data-copy="close">关闭</button></form></div>
+      <img id="gn-frame-image" alt="">
+      <p id="gn-frame-info"></p>
+    </div>
+  </dialog>
+  <script id="gn-demo-data" type="application/json">__DEMO_DATA__</script>
+</section>
+<style>
+#gn-loop-viewer {
+  color-scheme: light dark;
+  --panel: light-dark(#ffffff, #151e2d);
+  --background: light-dark(#eef2f7, #0e1522);
+  --ink: light-dark(#152437, #eff4fc);
+  --secondary: light-dark(#54657e, #a9b7ce);
+  --edge: light-dark(#cdd7e5, #303d53);
+  --button: light-dark(#e8edf6, #26344a);
+  --green: #61ddc2;
+  --orange: #ffc46d;
+  --purple: #c7b0ff;
+  color: var(--ink); background: var(--background);
+  font: 14px/1.4 "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+  border: 1px solid var(--edge); border-radius: 13px; width: 100%; overflow: hidden;
+}
+#gn-loop-viewer *, #gn-loop-viewer *::before, #gn-loop-viewer *::after { box-sizing: border-box; }
+#gn-loop-viewer [hidden] { display: none !important; }
+#gn-loop-viewer h1, #gn-loop-viewer h2, #gn-loop-viewer h3, #gn-loop-viewer p { margin: 0; }
+#gn-loop-viewer h1 { font-size: 19px; letter-spacing: .035em; }
+#gn-loop-viewer h2 { font-size: 14px; }
+#gn-loop-viewer h3 { font-size: 12px; font-weight: 650; }
+#gn-loop-viewer button, #gn-loop-viewer select { color: inherit; font: inherit; }
+#gn-loop-viewer button, #gn-loop-viewer select { min-height: 32px; }
+#gn-loop-viewer :focus-visible { outline: 2px solid #469aec; outline-offset: 2px; }
+#gn-loop-viewer .app-bar, #gn-loop-viewer .identity, #gn-loop-viewer .session-controls,
+#gn-loop-viewer .prompt-bar, #gn-loop-viewer .panel-head, #gn-loop-viewer .view-actions,
+#gn-loop-viewer .film-head, #gn-loop-viewer .transport, #gn-loop-viewer .dialog-head {
+  display: flex; align-items: center; gap: 10px;
+}
+#gn-loop-viewer .app-bar { padding: 14px 17px; justify-content: space-between; flex-wrap: wrap; }
+#gn-loop-viewer .identity p { color: var(--secondary); font-size: 11px; letter-spacing: .065em; }
+#gn-loop-viewer .mark {
+  display: grid; place-items: center; width: 35px; height: 36px; font-size: 24px;
+  color: #12372f; background: #8be1cf; border-radius: 9px;
+}
+#gn-loop-viewer .session-controls { flex-wrap: wrap; min-width: 0; }
+#gn-loop-viewer select {
+  max-width: 100%; border: 1px solid var(--edge); border-radius: 6px;
+  background: var(--panel); padding: 4px 7px;
+}
+#gn-loop-viewer .status {
+  align-items: center; display: inline-flex; gap: 6px; white-space: nowrap;
+  padding: 4px 8px; color: light-dark(#1c594d, #b8f2df);
+  background: light-dark(#dcefe8, #173934); border-radius: 5px; font-size: 11px; font-weight: 600;
+}
+#gn-loop-viewer .status[data-state="stale"], #gn-loop-viewer .status[data-state="waiting"] {
+  color: light-dark(#73450a, #ffd996); background: light-dark(#fff1d5, #49331b);
+}
+#gn-loop-viewer .status i, #gn-loop-viewer .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; flex: 0 0 auto; }
+#gn-loop-viewer .prompt-bar {
+  margin: 0 12px 10px; padding: 7px 9px; min-height: 48px;
+  background: var(--panel); border: 1px solid var(--edge); border-radius: 7px;
+}
+#gn-loop-viewer .overline { color: var(--secondary); font-size: 10px; white-space: nowrap; font-weight: 700; letter-spacing: .09em; }
+#gn-loop-viewer .prompt-bar p { flex: 1; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+#gn-loop-viewer .prompt-bar p.compact { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#gn-loop-viewer .quiet, #gn-loop-viewer .play {
+  background: var(--button); border: 1px solid var(--edge); border-radius: 5px;
+  padding: 3px 8px; white-space: nowrap; font-size: 11px;
+}
+#gn-loop-viewer .quiet[aria-pressed="true"], #gn-loop-viewer .play { background: #a0eadc; border-color: #a0eadc; color: #14392f; }
+#gn-loop-viewer .maps { margin: 0 12px; display: grid; grid-template-columns: minmax(0, 1.54fr) minmax(0, 1fr); gap: 9px; }
+#gn-loop-viewer .panel { min-width: 0; border-radius: 8px; background: var(--panel); border: 1px solid var(--edge); overflow: hidden; }
+#gn-loop-viewer .panel-head { min-height: 53px; justify-content: space-between; padding: 7px 10px; flex-wrap: wrap; row-gap: 6px; }
+#gn-loop-viewer .sub { color: var(--secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+#gn-loop-viewer .view-actions { gap: 5px; }
+#gn-loop-viewer .scene { position: relative; background: #0a111c; height: clamp(270px, 34vw, 370px); }
+#gn-loop-viewer canvas { display: block; width: 100%; height: 100%; }
+#gn-loop-viewer #gn-world { touch-action: pan-y; cursor: grab; }
+#gn-loop-viewer #gn-world:active { cursor: grabbing; }
+#gn-loop-viewer .view-note {
+  position: absolute; bottom: 10px; left: 10px; color: #cad6e9;
+  font-size: 10px; background: #101a28db; border-radius: 5px; padding: 3px 6px; pointer-events: none;
+}
+#gn-loop-viewer .view-note i { color: #94fce6; font-style: normal; margin-right: 6px; }
+#gn-loop-viewer .view-note i::before { content: "● "; }
+#gn-loop-viewer .xyz { position: absolute; right: 11px; bottom: 12px; display: flex; gap: 5px; font: 11px ui-monospace, monospace; }
+#gn-loop-viewer .xyz b:nth-child(1) { color: #8dbdff; }
+#gn-loop-viewer .xyz b:nth-child(2) { color: var(--green); }
+#gn-loop-viewer .xyz b:nth-child(3) { color: #ff9a97; }
+#gn-loop-viewer .legend { position: absolute; left: 8px; right: 8px; bottom: 9px; display: flex; flex-wrap: wrap; gap: 5px; }
+#gn-loop-viewer .layer {
+  color: #e9eef8; background: #142032ed; border: 1px solid #40516b; border-radius: 4px;
+  font-size: 10px; min-height: 27px; display: flex; align-items: center; gap: 5px; padding: 3px 6px;
+}
+#gn-loop-viewer .layer[aria-pressed="false"] { opacity: .55; }
+#gn-loop-viewer .layer i { width: 14px; border-top: 2px solid var(--green); }
+#gn-loop-viewer .layer.preview i { border-top: 2px dashed var(--orange); }
+#gn-loop-viewer .layer.teacher i { border-top: 2px dotted var(--purple); }
+#gn-loop-viewer .transport { min-height: 51px; padding: 6px 12px; gap: 8px; }
+#gn-loop-viewer .timeline { display: grid; gap: 1px; flex: 1; min-width: 0; }
+#gn-loop-viewer .timeline input { width: 100%; margin: 0; height: 16px; accent-color: light-dark(#247767, #88dac8); }
+#gn-loop-viewer .events { position: relative; min-height: 13px; margin: 0 7px; }
+#gn-loop-viewer .event {
+  position: absolute; top: 0; width: 12px; min-height: 12px; height: 12px;
+  padding: 1px; transform: translateX(-50%); border: 0; background: transparent;
+  color: light-dark(#6e4fa1, #d1bcff); font-size: 9px; line-height: 10px;
+}
+#gn-loop-viewer .event[data-kind="error"] { color: light-dark(#a73d28, #ffaaa3); }
+#gn-loop-viewer output { white-space: nowrap; font-size: 11px; color: var(--secondary); font-variant-numeric: tabular-nums; }
+#gn-loop-viewer .film { margin: 0 12px 12px; }
+#gn-loop-viewer .phase {
+  background: var(--button); border-radius: 4px; color: var(--ink); padding: 3px 6px;
+  font-size: 11px; overflow-wrap: anywhere;
+}
+#gn-loop-viewer .film-grid { display: grid; gap: 8px; padding: 0 9px 10px; }
+#gn-loop-viewer .film-row { min-width: 0; }
+#gn-loop-viewer .film-head { min-height: 24px; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; }
+#gn-loop-viewer .dot { margin-right: 5px; }
+#gn-loop-viewer .history-dot { color: light-dark(#237867, var(--green)); }
+#gn-loop-viewer .preview-dot { color: light-dark(#8d550c, var(--orange)); }
+#gn-loop-viewer .frames {
+  display: grid; grid-auto-columns: minmax(64px, 1fr); grid-auto-flow: column;
+  grid-template-columns: repeat(8, minmax(64px, 1fr)); gap: 5px; overflow-x: auto; padding: 2px;
+  scrollbar-color: var(--edge) transparent; scrollbar-width: thin;
+}
+#gn-loop-viewer .frame-tile {
+  display: block; width: 100%; min-width: 0; padding: 0; position: relative;
+  border: 1px solid #34445b; border-radius: 5px; overflow: hidden;
+  background: #152132; color: #e8effc; text-align: left;
+}
+#gn-loop-viewer .frame-tile.primary { border-color: var(--green); }
+#gn-loop-viewer .frame-tile[aria-pressed="true"] { border-color: var(--orange); outline: 1px solid var(--orange); }
+#gn-loop-viewer .frame-tile img, #gn-loop-viewer .missing { display: block; width: 100%; aspect-ratio: 1.62; object-fit: cover; }
+#gn-loop-viewer .frame-tile.proxy img { filter: saturate(.58) contrast(.93); }
+#gn-loop-viewer .missing { background: repeating-linear-gradient(-45deg,#152132,#152132 6px,#1d2c43 6px,#1d2c43 8px); }
+#gn-loop-viewer .frame-label { display: block; padding: 2px 4px; min-height: 19px; font: 10px/15px ui-monospace, monospace; white-space: nowrap; }
+#gn-loop-viewer .empty { grid-column: 1/-1; color: var(--secondary); font-size: 12px; padding: 10px 3px; }
+#gn-loop-viewer dialog {
+  border: 1px solid var(--edge); border-radius: 9px; background: var(--panel);
+  color: var(--ink); padding: 0; max-width: min(88%, 520px);
+}
+#gn-loop-viewer dialog::backdrop { background: #040912c4; }
+#gn-loop-viewer .frame-dialog { padding: 10px; }
+#gn-loop-viewer .dialog-head { justify-content: space-between; margin-bottom: 6px; }
+#gn-loop-viewer .frame-dialog img { display: block; width: min(450px, 72vw); height: auto; max-height: 54vh; object-fit: contain; }
+#gn-loop-viewer .frame-dialog p { margin-top: 7px; overflow-wrap: anywhere; }
+#gn-loop-viewer .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 620px) {
+  #gn-loop-viewer .maps { grid-template-columns: minmax(0, 1fr); }
+  #gn-loop-viewer .app-bar, #gn-loop-viewer .transport { padding-left: 9px; padding-right: 9px; }
+  #gn-loop-viewer .maps, #gn-loop-viewer .film, #gn-loop-viewer .prompt-bar { margin-left: 8px; margin-right: 8px; }
+  #gn-loop-viewer .prompt-bar { flex-wrap: wrap; align-items: start; }
+  #gn-loop-viewer .prompt-bar p { order: 1; flex-basis: 100%; }
+}
+@media (pointer: coarse) {
+  #gn-loop-viewer select, #gn-loop-viewer button:not(.event) { min-height: 44px; }
+  #gn-loop-viewer .timeline input { height: 31px; }
+}
+
+#gn-loop-viewer .event-detail {
+  display: flex; gap: 6px 18px; align-items: baseline; flex-wrap: wrap;
+  padding: 8px 11px; margin: 0 12px 9px; border-left: 2px solid light-dark(#7458a0, #bb9df5);
+  background: var(--panel); border-radius: 4px; min-height: 39px;
+}
+#gn-loop-viewer .event-detail strong { font-size: 12px; margin-inline-start: 9px; }
+#gn-loop-viewer .event-detail p { color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
+#gn-loop-viewer .comparison { margin: 0 12px 9px; }
+#gn-loop-viewer .compare-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 9px 9px; }
+#gn-loop-viewer .compare-item { background: #111e2e; border: 1px solid #344762; border-radius: 5px; overflow: hidden; color: #ebf1fb; }
+#gn-loop-viewer .compare-item[data-role="candidate"] { border-color: #b68348; }
+#gn-loop-viewer .compare-image { display: block; position: relative; height: auto; aspect-ratio: 2.35; overflow: hidden; }
+#gn-loop-viewer .compare-image img, #gn-loop-viewer .compare-image .missing { width: 100%; height: 100%; object-fit: cover; }
+#gn-loop-viewer .compare-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 5px; text-align: center; font-size: 12px; }
+#gn-loop-viewer .compare-item figcaption {
+  display: flex; flex-wrap: wrap; justify-content: space-between; padding: 4px 6px; gap: 2px 6px;
+  min-height: 29px; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+#gn-loop-viewer .compare-item figcaption span { color: #c3d3eb; }
+#gn-loop-viewer .compare-item figure { margin: 0; }
+#gn-loop-viewer .compare-item button { display: block; padding: 0; border: 0; width: 100%; height: 100%; background: none; color: inherit; }
+#gn-loop-viewer .policy-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 620px) {
+  #gn-loop-viewer .event-detail, #gn-loop-viewer .comparison { margin-inline: 8px; }
+  #gn-loop-viewer .compare-image { aspect-ratio: 1.35; }
+}
+</style>
+<script>
+(() => {
+  __UI_COPY__
+  const root = document.getElementById("gn-loop-viewer");
+  const by = (name) => root.querySelector("#gn-" + name);
+  const palette = {executed: "#61ddc2", preview: "#ffc46d", teacher: "#c7b0ff"};
+  const lineDash = {executed: [], preview: [7, 5], teacher: [2, 5]};
+  let language = "zh";
+  try {
+    const requested = new URLSearchParams(location.search).get("lang");
+    language = requested || localStorage.getItem("gn-loop-language") || "zh";
+  } catch {}
+  if (!Object.hasOwn(COPY, language)) language = "zh";
+  const t = (key, ...args) => {
+    const value = Object.hasOwn(COPY[language], key) ? COPY[language][key] : key;
+    return typeof value === "function" ? value(...args) : value;
+  };
+  const number = (value) => new Intl.NumberFormat(language, {maximumFractionDigits: 2}).format(value);
+  const stepText = (value) => t("step") + " " + value;
+  const describe = item => item?.detailKey ? t(item.detailKey) : item?.detail;
+  const eventTypes = new Set(["revisit", "replan", "astar_failed", "saved", "finished", "error"]);
+  let mode = ["reference", "online"], modeArgs = [];
+  let selectedSlot = null;
+  let deltaPoints = [], mapDeltaUnavailable = false;
+  let replayEvents = [];
+  const layers = {executed: true, preview: true, teacher: true};
+  const demo = JSON.parse(by("demo-data").textContent);
+  const range = by("time");
+  const canvas = by("world");
+  const timeline = by("events");
+  const dialog = by("frame");
+  const routes = demo?.routes ?? [];
+  let route = null, demoStep = 0, frame = null;
+  let selectedCamera = null, playing = false, timer;
+  let angle = -.32, tilt = .73, zoom = 1, following = false, gesture = null;
+  let redraw, nextRender;
+  const demoCloud = demo ? decode(demo.cloud) : [];
+  let live = null, source = null, selection = "", snapshots = [], liveEpisodes = [];
+  let liveIndex = 0, subscription = 0;
+  let mapPoints = [], currentGeometry = null, geometryRequest, mapUnavailable = false;
+
+  function decode(encoded) {
+    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    const view = new DataView(bytes.buffer);
+    const points = [];
+    for (let i = 0; i + 8 < bytes.length; i += 9) {
+      points.push([
+        view.getInt16(i, true) / 100, view.getInt16(i + 2, true) / 100,
+        view.getInt16(i + 4, true) / 100, bytes[i + 6], bytes[i + 7], bytes[i + 8],
+      ]);
+    }
+    return points;
+  }
+
+  function status(key, state, ...args) {
+    mode = [key, state];
+    modeArgs = args;
+    by("mode").dataset.state = state;
+    by("mode").lastElementChild.textContent = t(key, ...args);
+  }
+
+  function applyLanguage() {
+    root.lang = language === "zh" ? "zh-CN" : "en";
+    if (document.documentElement) document.documentElement.lang = root.lang;
+    document.title = "GN-Matrix · " + t("title");
+    by("language").value = language;
+    root.querySelectorAll("[data-copy]").forEach(node => { node.textContent = t(node.dataset.copy); });
+    [root, ...root.querySelectorAll("[data-a11y]")].forEach(node => {
+      node.setAttribute("aria-label", t(node.dataset.a11y));
+    });
+    by("play").textContent = t(playing ? "pause" : "play");
+    by("expand").textContent = t(by("expand").getAttribute("aria-expanded") === "true" ? "collapse" : "expand");
+    status(...mode, ...modeArgs);
+    setOptions(live ? liveEpisodes : routes, live ? selection : route?.episode);
+    if (live && snapshots.length) drawLiveEvents();
+    else if (route) drawDemoEvents();
+    paintState();
+  }
+
+  function samplePath(path, end, start = 0) {
+    const indices = [];
+    const stride = Math.max(1, Math.floor((end - start) / 450));
+    for (let i = start; i < end; i += stride) indices.push(i);
+    indices.push(end);
+    return indices.map(index => [path[index][1], path[index][2], 0.10]);
+  }
+
+  function demoState() {
+    const index = Math.round(demoStep / 3);
+    const [step, x, y, yaw] = route.path[index];
+    const cutoff = route.path.length - 1;
+    const query = Math.floor(step / 8);
+    const executed = samplePath(route.path, index);
+    const teacher = samplePath(route.path, Math.min(index + 48, cutoff), index);
+    const future = [[x, y, .1]];
+    const prior = route.frames.filter(f => f[0] <= step);
+    const after = route.frames.filter(f => f[0] > step);
+    const history = prior.slice(-8).map(([id, url], i, arr) => ({
+      label: "s" + id, step: id, url, current: id === step, recent: i === arr.length - 1,
+      detailKey: demo.synthetic ? "simulatedRgb" : "referenceRgb",
+    }));
+    const previewFrames = Array.from({length: 8}, (_, i) => {
+      const match = after[i];
+      const p = route.path[Math.min(index + (i + 1) * 3, cutoff)];
+      const spread = (i + 1) * (0.068 + 0.047 * Math.sin(index / 18));
+      const pos = match?.[3] ?? [p[1] - Math.sin(p[3]) * spread, p[2] + Math.cos(p[3]) * spread, .10];
+      future.push(pos);
+      const valid = Boolean(match) && i !== 6;
+      return {
+        label: "P" + (i + 1), slot: i, pos, valid, targetStep: match?.[0],
+        url: valid ? (match[2] ?? match[1]) : null, proxy: !demo.synthetic,
+        detailKey: !valid ? "invalidExample" : demo.synthetic ? "simulatedRgb" : "previewProxy",
+        observed: valid && demo.synthetic ? {url: match[1], step: match[0], detailKey: "simulatedRgb",
+          distanceM: match[4]?.[0], yawErrorDeg: match[4]?.[1]} : null,
+      };
+    });
+    return {
+      episode: route.episode, step, query, prompt: route.prompt,
+      ego: [x, y, yaw], goal: route.path.at(-1).slice(1, 3),
+      paths: {executed, teacher, preview: future}, bounds: demo.bounds,
+      map: {backend: demo.synthetic ? "Sim" : "InteriorGS", step: step - (step % 12), rev: Math.floor(step / 12)},
+      observation: history.at(-1), demoIndex: index,
+      input: {query, step, history, preview: previewFrames, sourceQuery: Math.max(0, query - 1),
+        mapRev: Math.max(0, Math.floor(step / 12) - 1), demo: true},
+      phase: index === cutoff ? "replayEnd" : "phaseDemo", route: route.route,
+      event: replayEvents.findLast(event => event.at <= step),
+    };
+  }
+
+  function fit(target) {
+    const rect = target.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, rect.width), h = Math.max(1, rect.height);
+    const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+    if (target.width !== cw || target.height !== ch) {
+      target.width = cw;
+      target.height = ch;
+    }
+    const ctx = target.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return {ctx, w, h};
+  }
+
+  function paint(target, bird) {
+    const {ctx, w, h} = fit(target);
+    const bg = ctx.createRadialGradient(w * .53, h * .46, 2, w * .53, h * .46, Math.max(w, h) * .68);
+    bg.addColorStop(0, bird ? "#172335" : "#162538");
+    bg.addColorStop(1, "#090f19");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    if (!frame?.bounds) {
+      ctx.fillStyle = "#bfccdf";
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(t("noCoordinates"), w / 2, h / 2);
+      return;
+    }
+    const [x1, y1, x2, y2] = frame.bounds;
+    const [rx, ry] = frame.ego ?? [0, 0];
+    const centX = following && !bird ? rx : (x1 + x2) / 2;
+    const centY = following && !bird ? ry : (y1 + y2) / 2;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const st = Math.sin(tilt), ct = Math.cos(tilt);
+    const width = x2 - x1, height = y2 - y1;
+    const scale = bird
+      ? Math.min((w - 34) / width, (h - 73) / height)
+      : zoom * Math.min((w - 29) / (width * Math.abs(cos) + height * Math.abs(sin)),
+        (h - 51) / ((width * Math.abs(sin) + height * Math.abs(cos)) * st + 2.1));
+    function project(a) {
+      const x = a[0] - centX, y = a[1] - centY, z = a[2] ?? 0;
+      if (bird) return [w * .5 + scale * x, h * .45 - scale * y, 0];
+      const away = y * cos - x * sin;
+      return [w * .5 + scale * (x * cos + y * sin),
+        h * .49 - scale * (away * st + z * ct), -away * ct + z * st];
+    }
+    function path(points, color, width, dashes = [], offset = 0) {
+      if (!points?.length) return;
+      ctx.beginPath();
+      for (let i = 0; i < points.length; i++) {
+        const [px, py] = project(points[i]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.setLineDash(dashes);
+      ctx.lineDashOffset = offset;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const interval = Math.max(1, Math.ceil(Math.max(width, height) / 16));
+    for (let x = Math.ceil(x1 / interval) * interval; x < x2; x += interval) {
+      path([[x, y1, 0], [x, y2, 0]], "#2a3d54", .55);
+    }
+    for (let y = Math.ceil(y1 / interval) * interval; y < y2; y += interval) {
+      path([[x1, y, 0], [x2, y, 0]], "#2a3d54", .55);
+    }
+    path([[x1,y1],[x2,y1],[x2,y2],[x1,y2],[x1,y1]], "#526781", .85);
+
+    const points = frame.input?.demo ? demoCloud : mapPoints;
+    const visited = new Set();
+    const older = new Set();
+    if (frame.input?.demo) {
+      const committed = Math.floor(frame.demoIndex / 4) * 4;
+      for (let i = 0; i <= committed; i += 2) {
+        const [, x, y] = route.path[i];
+        const cx = Math.floor(x / .55), cy = Math.floor(y / .55);
+        for (let dx = -3; dx <= 3; dx++) {
+          for (let dy = -3; dy <= 3; dy++) {
+            if (dx * dx + dy * dy > 10) continue;
+            const key = (cx + dx) * 10000 + cy + dy;
+            visited.add(key);
+            if (i < committed - 10) older.add(key);
+          }
+        }
+      }
+    }
+
+    const dots = [];
+    const spacing = Math.max(1, Math.ceil(points.length / 33000));
+    for (let i = 0; i < points.length; i += spacing) {
+      const p = points[i];
+      if (bird && (p[2] < .22 || p[2] > 1.43)) continue;
+      const [px, py, z] = project(p);
+      if (px < 0 || px >= w || py < 0 || py >= h) continue;
+      const key = Math.floor(p[0] / .55) * 10000 + Math.floor(p[1] / .55);
+      const seen = !frame.input?.demo || visited.has(key);
+      const fresh = frame.input?.demo && seen && !older.has(key);
+      dots.push([px, py, z, p, seen, fresh]);
+    }
+    if (!bird) dots.sort((a, b) => a[2] - b[2]);
+    const dot = bird ? 1.2 : Math.max(1.18, Math.min(2.8, scale / 12));
+    for (const [px, py, , p, seen, fresh] of dots) {
+      ctx.globalAlpha = fresh ? (bird ? .45 : .92) : seen ? (bird ? .22 : .79) : (bird ? .15 : .16);
+      ctx.fillStyle = fresh ? "#81f5e0" : bird ? "#91a8c5" : "rgb(" + (p[3] * .78 + 39) + "," + (p[4] * .82 + 42) + "," + (p[5] * .87 + 48) + ")";
+      ctx.fillRect(px, py, dot, dot);
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#81f5e0";
+    ctx.globalAlpha = bird ? .45 : .86;
+    for (const p of deltaPoints) {
+      if (bird && (p[2] < .22 || p[2] > 1.43)) continue;
+      const [px, py] = project(p);
+      ctx.fillRect(px, py, dot + .4, dot + .4);
+    }
+    ctx.globalAlpha = 1;
+
+    for (const key of ["executed", "teacher", "preview"]) {
+      if (!layers[key]) continue;
+      const points = frame.paths?.[key];
+      const offset = key === "teacher" ? 2 : 0;
+      path(points, "#091019", key === "executed" ? 5 : 3.6, lineDash[key], offset);
+      path(points, palette[key], 2.35, lineDash[key], offset);
+    }
+    function point(p, label, color, radius) {
+      if (!p) return;
+      const [x, y] = project(p);
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, 2 * Math.PI);
+      ctx.fillStyle = "#111927";
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+      if (label) {
+        ctx.font = "10px ui-monospace, monospace";
+        ctx.strokeStyle = "#091019";
+        ctx.lineWidth = 3;
+        ctx.strokeText(label, x + 8, y - 7);
+        ctx.fillStyle = color;
+        ctx.fillText(label, x + 8, y - 7);
+      }
+    }
+    const start = frame.paths?.executed?.[0];
+    if (bird) point(start, t("start"), palette.executed, 3.2);
+    point(frame.goal, bird ? t("goal") : "", "#dbe8fd", 4.0);
+    if (selectedCamera) point(selectedCamera, "Preview", palette.preview, 5.5);
+    if (frame.ego) {
+      const pose = [rx, ry, bird ? 0 : .18];
+      const [px, py] = project(pose);
+      const [hx, hy] = project([rx + Math.cos(frame.ego[2]), ry + Math.sin(frame.ego[2]), pose[2]]);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.atan2(hy - py, hx - px));
+      ctx.beginPath();
+      ctx.moveTo(9, 0); ctx.lineTo(-6, -5); ctx.lineTo(-3, 0); ctx.lineTo(-6, 5);
+      ctx.closePath();
+      ctx.fillStyle = "#b7ffeb";
+      ctx.strokeStyle = "#0a1723";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillStyle = "#bdffeb";
+      ctx.strokeStyle = "#0a1723";
+      ctx.lineWidth = 3;
+      ctx.strokeText("Ego", px + 9, py + 14);
+      ctx.fillText("Ego", px + 9, py + 14);
+    }
+    if (bird && scale > 0) {
+      const meters = scale * 2 < w * .26 ? 2 : 1;
+      const x = w - scale * meters - 13, y = 24;
+      ctx.strokeStyle = "#a8b8d0"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(w - 13, y); ctx.stroke();
+      ctx.fillStyle = "#c1cde0"; ctx.font = "10px sans-serif"; ctx.fillText(meters + " m", x, y - 4);
+    }
+  }
+
+  function schedulePaint() {
+    if (redraw) return;
+    redraw = requestAnimationFrame(() => {
+      redraw = null;
+      paint(canvas, false);
+      paint(by("bev"), true);
+    });
+  }
+
+  function showFrame(item, label) {
+    by("frame-title").textContent = label || item.label || t("inputFrame");
+    by("frame-info").textContent = [Number.isInteger(item.step) ? t("steps", item.step) : "", describe(item)]
+      .filter(Boolean).join(" · ") || t("capturedFrame");
+    const visible = Boolean(item.url) && item.valid !== false;
+    by("frame-image").hidden = !visible;
+    if (visible) by("frame-image").src = item.url;
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function frameMedium(item) {
+    const medium = document.createElement(item?.url && item.valid !== false ? "img" : "span");
+    if (medium instanceof HTMLImageElement) {
+      medium.alt = "";
+      medium.loading = "lazy";
+      medium.src = item.url;
+    } else {
+      medium.className = "missing";
+    }
+    return medium;
+  }
+
+  function activePreview() {
+    const items = frame?.input?.preview ?? [];
+    return items.find((item, i) => (item.slot ?? i) === selectedSlot)
+      ?? items.find(item => item.valid !== false && item.url) ?? items[0];
+  }
+
+  function renderComparison() {
+    const candidate = activePreview();
+    const associated = candidate?.observed;
+    const items = [
+      {role: "ego", title: frame?.observation && frame.observation.step !== frame.step ? "egoRecent" : "egoNow",
+        frame: frame?.observation, empty: "noObs"},
+      {role: "candidate", title: "candidate", frame: candidate, empty: candidate?.valid === false ? "invalid" : "noCandidate"},
+      {role: "arrived", title: "arrival", frame: associated, empty: frame?.input?.demo && !demo?.synthetic ? "noMatchReference" : "noMatch"},
+    ];
+    const grid = by("compare-grid");
+    const signature = JSON.stringify([language, items]);
+    if (grid.dataset.signature === signature) return;
+    grid.dataset.signature = signature;
+    by("compare-meta").textContent = candidate ? [
+      candidate.label, Number.isInteger(candidate.targetStep) ? t("steps", candidate.targetStep) : "",
+      associated ? [Number.isFinite(associated.distanceM) ? number(associated.distanceM) + " m" : "",
+        Number.isFinite(associated.yawErrorDeg) ? number(associated.yawErrorDeg) + "°" : ""].filter(Boolean).join(" / ") : "",
+    ].filter(Boolean).join(" · ") : "";
+    grid.replaceChildren();
+    for (const item of items) {
+      const card = document.createElement("div");
+      card.className = "compare-item";
+      card.dataset.role = item.role;
+      const box = document.createElement("figure");
+      const visual = document.createElement("div");
+      visual.className = "compare-image";
+      const medium = frameMedium(item.frame);
+      const loaded = medium instanceof HTMLImageElement;
+      const title = t(item.title);
+      if (loaded) {
+        const enlarge = document.createElement("button");
+        enlarge.type = "button";
+        enlarge.setAttribute("aria-label", title + " · " + t("inspectFrame"));
+        enlarge.addEventListener("click", () => showFrame(item.frame, title));
+        medium.addEventListener("error", () => {
+          const missing = document.createElement("span");
+          missing.className = "compare-empty";
+          missing.textContent = t("missing");
+          enlarge.replaceWith(missing);
+        });
+        enlarge.append(medium);
+        visual.append(enlarge);
+      } else {
+        const message = document.createElement("span");
+        message.className = "compare-empty";
+        message.textContent = t(item.empty);
+        visual.append(medium, message);
+      }
+      const caption = document.createElement("figcaption");
+      const name = document.createElement("strong");
+      const info = document.createElement("span");
+      name.textContent = title;
+      const location = item.frame?.step ?? item.frame?.targetStep;
+      if (Number.isInteger(location)) info.textContent = stepText(location);
+      caption.append(name, info);
+      box.append(visual, caption);
+      card.append(box);
+      grid.append(card);
+    }
+  }
+
+  function renderFrames(name, items) {
+    const strip = by(name);
+    const signature = JSON.stringify([language, items]);
+    if (strip.dataset.signature === signature) return;
+    strip.dataset.signature = signature;
+    strip.replaceChildren();
+    if (!items?.length) {
+      const message = document.createElement("div");
+      message.className = "empty";
+      message.textContent = t("noInputs");
+      strip.append(message);
+      return;
+    }
+    items.forEach((item, index) => {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "frame-tile";
+      tile.classList.toggle("primary", Boolean(item.current || item.recent));
+      tile.classList.toggle("proxy", Boolean(item.proxy));
+      tile.setAttribute("aria-label", item.label + " · " + (describe(item) || t(item.valid === false ? "invalid" : "inspectFrame")));
+      const isPreview = name === "preview";
+      if (isPreview) tile.setAttribute("aria-pressed", String(item === activePreview()));
+      const medium = frameMedium(item);
+      const label = document.createElement("span");
+      label.className = "frame-label";
+      label.textContent = [item.label, item.current ? t("current") : item.recent ? t("recent") :
+        item.valid === false ? t("invalid") : ""].filter(Boolean).join(" · ");
+      if (medium instanceof HTMLImageElement) {
+        medium.addEventListener("error", () => {
+          const missing = document.createElement("span");
+          missing.className = "missing";
+          medium.replaceWith(missing);
+          label.textContent = item.label + " · " + t("missing");
+        });
+      }
+      tile.append(medium, label);
+      tile.addEventListener("click", () => {
+        if (isPreview) {
+          selectedSlot = item.slot ?? index;
+          strip.querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed", String(button === tile)));
+          selectedCamera = item.pos ?? null;
+          renderComparison();
+        } else {
+          showFrame(item);
+        }
+        schedulePaint();
+      });
+      strip.append(tile);
+    });
+  }
+
+  function drawEvents(events, max, seek) {
+    const sig = JSON.stringify([language, events, max]);
+    if (timeline.dataset.signature === sig) return;
+    timeline.dataset.signature = sig;
+    timeline.replaceChildren();
+    for (const event of events) {
+      const mark = document.createElement("button");
+      mark.type = "button";
+      mark.className = "event";
+      mark.dataset.kind = ["error", "astar_failed"].includes(event.kind) ? "error" : event.kind;
+      mark.style.left = (max ? (event.at / max * 100) : 0) + "%";
+      mark.textContent = ["error", "astar_failed"].includes(event.kind) ? "▲" : "◆";
+      mark.title = [stepText(event.step ?? event.at), formatEvent(event)].join(" · ");
+      mark.setAttribute("aria-label", mark.title);
+      mark.addEventListener("click", () => seek(event.at));
+      timeline.append(mark);
+    }
+  }
+
+  function formatEvent(event) {
+    return eventTypes.has(event.kind) ? t("event_" + event.kind) : event.label ?? t("eventTitle");
+  }
+
+  function renderEvent(event) {
+    if (!event) {
+      by("event-name").textContent = t("noEventDetails");
+      by("event-detail").textContent = "";
+      return;
+    }
+    const name = [stepText(event.step ?? event.at), formatEvent(event)].join(" · ");
+    const description = [
+      event.detailKey ? t(event.detailKey) : event.detail || event.label,
+      Number.isInteger(event.checkpoints?.reached) && Number.isInteger(event.checkpoints?.total)
+        ? t("checkpoints") + " " + event.checkpoints.reached + "/" + event.checkpoints.total : "",
+      Number.isFinite(event.samples) ? t("savedSamples") + " " + number(event.samples) : "",
+      Number.isFinite(event.durationMs) ? t("stageTime") + " " + number(event.durationMs) + " ms" : "",
+      event.reason ? t("reason") + " " + event.reason : "",
+    ].filter(Boolean).join(" · ");
+    if (by("event-name").textContent !== name) by("event-name").textContent = name;
+    if (by("event-detail").textContent !== description) by("event-detail").textContent = description;
+  }
+
+  function paintState() {
+    by("delta-key").hidden = !(frame?.input?.demo || frame?.map?.deltaUrl);
+    if (!frame) {
+      for (const name of ["step", "map-meta", "plan-meta", "input-meta", "phase", "history-meta", "preview-meta"]) {
+        by(name).textContent = "";
+      }
+      by("policy").hidden = true;
+      by("prompt").textContent = t("noEvents");
+      renderFrames("history", null);
+      renderFrames("preview", null);
+      renderComparison();
+      renderEvent(null);
+      schedulePaint();
+      return;
+    }
+    const inputs = frame.input;
+    if (by("prompt").textContent !== frame.prompt) by("prompt").textContent = frame.prompt;
+    by("step").textContent = stepText(frame.step);
+    const age = Number.isInteger(frame.map?.step) ? frame.step - frame.map.step : null;
+    const description = frame.map
+      ? [frame.map.backend,
+        frame.map.rev == null ? "" : "rev " + frame.map.rev,
+        frame.map.step == null ? "" : stepText(frame.map.step),
+        age > 0 ? t("mapAge", age) : "",
+        Number.isFinite(frame.map.added) ? t("delta") + " +" + number(frame.map.added) : "",
+        mapUnavailable ? t("noMapAsset") : mapDeltaUnavailable ? t("missingDelta") : "",
+      ].filter(Boolean).join(" · ")
+      : t("noMap");
+    by("map-meta").textContent = !live
+      ? [t(demo.synthetic ? "simulatedMap" : "referenceMap"), "rev " + frame.map.rev,
+        age > 0 ? t("mapAge", age) : ""].filter(Boolean).join(" · ")
+      : description;
+    by("plan-meta").textContent = live
+      ? t("egoExecuted") + " · " + t("query") + " " + (frame.query ?? "—")
+      : t(frame.route) + " · " + number(route.length) + " m · " + t("planDemo");
+    by("input-meta").textContent = !live
+      ? t(demo.synthetic ? "simulatedInputs" : "referenceInputs")
+      : inputs ? t("query") + " #" + inputs.query + " · " + t("steps", inputs.step)
+        + (inputs.mapRev == null ? "" : " · " + t("inputMap") + " rev " + inputs.mapRev) : t("noInputs");
+    by("phase").textContent = frame.phase ? t(frame.phase) : "";
+    by("phase").hidden = !frame.phase;
+    const model = frame.model;
+    by("policy").hidden = !model;
+    if (model) by("policy").textContent = [model.checkpoint || model.name,
+      model.previewTokens === false ? t("previewTokens") + " " + t("tokenOff")
+        : model.previewTokens === true ? t("previewTokens") + " " + t("tokenOn") : "",
+      model.previewTokens === true && typeof model.previewTrained === "boolean"
+        ? t(model.previewTrained ? "trained" : "zeroInit") : "",
+    ].filter(Boolean).join(" · ");
+    by("history-meta").textContent = inputs ? t("frames", inputs.history.length) : "";
+    by("preview-meta").textContent = inputs ? t("valid", inputs.preview.filter(item => item.valid !== false).length, inputs.preview.length)
+      + " · " + t(inputs.demo ? "sourceDemo" : "source") + " "
+      + (Number.isInteger(inputs.sourceQuery) && inputs.sourceQuery >= 0 ? "#" + inputs.sourceQuery : "—")
+      + (Number.isInteger(inputs.sourceStep) && inputs.sourceStep >= 0 ? " / " + stepText(inputs.sourceStep) : "")
+      + (inputs.demo && inputs.mapRev != null ? " · " + t("inputMap") + " rev " + inputs.mapRev : "") : "";
+    renderFrames("history", inputs?.history ?? null);
+    renderFrames("preview", inputs?.preview ?? null);
+    renderComparison();
+    renderEvent(frame.event);
+    schedulePaint();
+  }
+
+  function seekDemo(step) {
+    const max = route.path.at(-1)[0];
+    demoStep = Math.round(Math.min(max, Math.max(0, step)) / 3) * 3;
+    range.value = demoStep;
+    frame = demoState();
+    selectedCamera = selectedSlot == null ? null : activePreview()?.pos ?? null;
+    paintState();
+  }
+
+  function play() {
+    playing = !playing;
+    by("play").textContent = t(playing ? "pause" : "play");
+    clearInterval(timer);
+    if (!playing) return;
+    if (demoStep >= route.path.at(-1)[0]) seekDemo(0);
+    timer = setInterval(() => {
+      seekDemo(demoStep + 15);
+      if (demoStep === route.path.at(-1)[0]) play();
+    }, 190);
+  }
+
+  function drawDemoEvents() {
+    drawEvents(replayEvents, route.path.at(-1)[0], at => {
+      if (playing) play();
+      seekDemo(at);
+    });
+  }
+
+  function chooseDemo(episode) {
+    if (playing) play();
+    route = routes.find(item => item.episode === episode);
+    const max = route.path.at(-1)[0];
+    selectedSlot = null;
+    range.max = max;
+    range.step = 3;
+    replayEvents = route.revisits.map(at => ({at, kind: "revisit",
+      detailKey: demo.synthetic ? "example_revisit" : "event_reference"}));
+    if (demo.synthetic) {
+      replayEvents.push(
+        {at: 36, kind: "replan", detailKey: "example_replan", durationMs: 162},
+        {at: Math.round(max * .31 / 3) * 3, kind: "astar_failed", detailKey: "example_astar_failed",
+          checkpoints: {reached: 2, total: 6}, durationMs: 34},
+        {at: Math.round(max * .74 / 3) * 3, kind: "saved", detailKey: "example_saved", samples: 24},
+        {at: max, kind: "finished", detailKey: "example_finished", checkpoints: {reached: 6, total: 6}},
+      );
+    }
+    replayEvents.sort((a, b) => a.at - b.at);
+    drawDemoEvents();
+    const revisit = route.revisits.filter(step => step > max * .14 && step < max * .84).at(-1);
+    seekDemo(revisit ?? max * .48);
+  }
+
+  function drawLiveEvents() {
+    const marks = snapshots.flatMap((entry, at) => entry.event
+      ? [{...entry.event, at, step: entry.step}] : []);
+    drawEvents(marks, snapshots.length - 1, at => chooseLive(at, true));
+  }
+
+  function chooseLive(index, pinned = false) {
+    if (!snapshots.length) return;
+    liveIndex = Math.max(0, Math.min(index, snapshots.length - 1));
+    by("latest").hidden = !pinned;
+    range.max = snapshots.length - 1;
+    range.value = liveIndex;
+    const state = snapshots[liveIndex];
+    const lastEvent = snapshots.slice(0, liveIndex + 1).findLast(entry => entry.event);
+    frame = {...state, event: lastEvent ? {...lastEvent.event, step: lastEvent.step} : null};
+    selectedCamera = selectedSlot == null ? null : activePreview()?.pos ?? null;
+    const map = frame.map?.url;
+    const delta = frame.map?.deltaUrl;
+    const key = JSON.stringify([map, delta]);
+    if (currentGeometry !== key) {
+      geometryRequest?.abort();
+      mapPoints = [];
+      deltaPoints = [];
+      mapUnavailable = false;
+      mapDeltaUnavailable = false;
+      currentGeometry = key;
+      if (live.loadMap && (map || delta)) {
+        geometryRequest = new AbortController();
+        const request = geometryRequest;
+        const loadLayer = (url, isDelta) => {
+          if (!url) return;
+          live.loadMap(url, request.signal).then(points => {
+            if (request.signal.aborted) return;
+            if (isDelta) deltaPoints = points;
+            else mapPoints = points;
+            schedulePaint();
+          }).catch(() => {
+            if (request.signal.aborted) return;
+            if (isDelta) mapDeltaUnavailable = true;
+            else mapUnavailable = true;
+            paintState();
+          });
+        };
+        loadLayer(map, false);
+        loadLayer(delta, true);
+      }
+    }
+    drawLiveEvents();
+    paintState();
+  }
+
+  function subscribe(episode) {
+    const generation = ++subscription;
+    source?.close();
+    if (nextRender) cancelAnimationFrame(nextRender);
+    geometryRequest?.abort();
+    selection = episode;
+    snapshots = [];
+    mapPoints = [];
+    deltaPoints = [];
+    selectedSlot = null;
+    currentGeometry = null;
+    mapUnavailable = false;
+    frame = null;
+    range.max = 0;
+    range.value = 0;
+    range.step = 1;
+    timeline.replaceChildren();
+    delete timeline.dataset.signature;
+    by("latest").hidden = true;
+    status("waiting", "waiting");
+    paintState();
+    if (!episode) return;
+    source = live.subscribe(episode, state => {
+      if (subscription !== generation || state.episode !== episode || !Number.isInteger(state.seq)
+        || state.seq <= (snapshots.at(-1)?.seq ?? -1)) return;
+      snapshots.push(state);
+      if (snapshots.length > 240) snapshots.shift();
+      if (nextRender) cancelAnimationFrame(nextRender);
+      nextRender = requestAnimationFrame(() => {
+        nextRender = null;
+        const pinned = !by("latest").hidden;
+        const position = pinned ? snapshots.findIndex(item => item.seq === frame?.seq) : snapshots.length - 1;
+        chooseLive(Math.max(0, position), pinned);
+      });
+    }, (label, state, ...args) => {
+      if (subscription === generation) status(label, state, ...args);
+    });
+  }
+
+  function setOptions(sequences, selected) {
+    const select = by("sequence");
+    const signature = JSON.stringify([language, sequences.map(({episode, route}) => [episode, route])]);
+    if (select.dataset.signature !== signature) {
+      select.dataset.signature = signature;
+      select.replaceChildren();
+      for (const {episode, route} of sequences) {
+        const label = route ? t(route) : "";
+        select.add(new Option(episode + (label ? " · " + label : ""), episode));
+      }
+      select.disabled = sequences.length < 2;
+    }
+    if (selected && select.value !== selected) select.value = selected;
+  }
+
+  by("expand").addEventListener("click", () => {
+    const expanded = by("expand").getAttribute("aria-expanded") !== "true";
+    by("expand").setAttribute("aria-expanded", expanded);
+    by("expand").textContent = t(expanded ? "collapse" : "expand");
+    by("prompt").classList.toggle("compact", !expanded);
+  });
+  by("prompt").classList.add("compact");
+  by("language").addEventListener("change", () => {
+    language = by("language").value;
+    try { localStorage.setItem("gn-loop-language", language); } catch {}
+    applyLanguage();
+  });
+  by("sequence").addEventListener("change", () => {
+    const episode = by("sequence").value;
+    if (live) subscribe(episode);
+    else chooseDemo(episode);
+  });
+  by("play").addEventListener("click", play);
+  by("latest").addEventListener("click", () => chooseLive(snapshots.length - 1));
+  range.addEventListener("input", () => {
+    if (live) chooseLive(Number(range.value), true);
+    else if (route) {
+      if (playing) play();
+      seekDemo(Number(range.value));
+    }
+  });
+  root.querySelectorAll("[data-layer]").forEach(button => {
+    button.addEventListener("click", () => {
+      const key = button.dataset.layer;
+      layers[key] = !layers[key];
+      button.setAttribute("aria-pressed", layers[key]);
+      schedulePaint();
+    });
+  });
+  by("follow").addEventListener("click", () => {
+    following = !following;
+    by("follow").setAttribute("aria-pressed", following);
+    schedulePaint();
+  });
+  by("view").addEventListener("click", () => {
+    angle = -.32; tilt = .73; zoom = 1;
+    following = false;
+    by("follow").setAttribute("aria-pressed", "false");
+    schedulePaint();
+  });
+  canvas.addEventListener("pointerdown", event => {
+    gesture = {id: event.pointerId, x: event.clientX, y: event.clientY};
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (gesture?.id !== event.pointerId) return;
+    angle += (event.clientX - gesture.x) * .009;
+    tilt = Math.max(.25, Math.min(1.42, tilt + (event.clientY - gesture.y) * .005));
+    gesture = {...gesture, x: event.clientX, y: event.clientY};
+    schedulePaint();
+  });
+  canvas.addEventListener("lostpointercapture", () => { gesture = null; });
+  canvas.addEventListener("wheel", event => {
+    event.preventDefault();
+    zoom = Math.max(.55, Math.min(5, zoom * Math.exp(-event.deltaY * .001)));
+    schedulePaint();
+  }, {passive: false});
+  dialog.addEventListener("close", () => { by("frame-image").removeAttribute("src"); });
+  new ResizeObserver(schedulePaint).observe(by("world"));
+  new ResizeObserver(schedulePaint).observe(by("bev"));
+
+  if (demo && routes.length) {
+    status(demo.synthetic ? "simulation" : "reference", "online");
+    setOptions(routes);
+    chooseDemo(routes[0].episode);
+  } else {
+    by("play").hidden = true;
+    setOptions([]);
+    status("waiting", "waiting");
+    paintState();
+  }
+
+  applyLanguage();
+
+  root.connectLive = (adapter) => {
+    if (playing) play();
+    live = adapter;
+    by("play").hidden = true;
+    const update = (episodes) => {
+      liveEpisodes = episodes;
+      const selected = episodes.some(item => item.episode === selection) ? selection : episodes[0]?.episode ?? "";
+      setOptions(episodes, selected);
+      if (selected !== selection) subscribe(selected);
+    };
+    adapter.list(update, (label, state, ...args) => status(label, state, ...args));
+  };
+})();
+</script>
