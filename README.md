@@ -1,5 +1,7 @@
 # GN-Matrix Long · Closed-loop Console
 
+[Open the public replay](https://gn-matrix-long-closeloop.upbeatbasil1024.chatgpt.site) · [English version](https://gn-matrix-long-closeloop.upbeatbasil1024.chatgpt.site/?lang=en)
+
 The bilingual console links a third-person point cloud, top-down trajectories,
 collection events, and DiT input frames. Select a Preview frame to compare its
 render with the observed RGB matched to that viewpoint. The language selector
