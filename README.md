@@ -30,3 +30,18 @@ when opening a link, append `?lang=en`.
 ## 数据采集查看
 
 公开演示使用合成场景与轨迹。通过现有许可获取的 InteriorGS 资源和真实参考回放可在本地使用。生成器、实时 SSE 接口、相机配对与 checkpoint 元数据见[版本接口说明](v1.2.0_代码接口.md)。
+
+## Real collection recordings
+
+Run the private relay with the collector's telemetry directories on the same
+host or through an authorized SSH port forward. The sequence menu uses the
+collector's scene and trajectory names. While a sequence is collecting, new
+states appear in the timeline. A completed sequence can be played or inspected
+from its first recorded state.
+
+```bash
+python3 serve.py --events-dir <telemetry>/events --assets-dir <telemetry>/assets
+```
+
+The relay serves dataset assets from the supplied local directory. The public
+synthetic replay runs independently of these private assets.

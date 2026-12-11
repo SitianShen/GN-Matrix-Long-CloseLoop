@@ -64,7 +64,7 @@
   <section class="film panel" aria-labelledby="gn-dit-title">
     <div class="panel-head">
       <div><h2 id="gn-dit-title" data-copy="inputs">DiT 输入帧</h2><span id="gn-input-meta" class="sub"></span></div>
-      <div class="policy-info"><span id="gn-policy" class="sub" hidden></span><span id="gn-phase" class="phase"></span></div>
+      <div class="policy-info"><span id="gn-policy" class="sub" hidden></span><span id="gn-collection" class="sub" hidden></span><span id="gn-phase" class="phase"></span></div>
     </div>
     <div class="film-grid">
       <section class="film-row" aria-labelledby="gn-hist-title">
@@ -290,7 +290,7 @@
       ? t("coverageMin") + " " + percent(frame.input.minCoverage) : "",
     item?.detailKey ? t(item.detailKey) : item?.detail,
   ].filter(Boolean).join(" · ");
-  const eventTypes = new Set(["revisit", "replan", "astar_failed", "saved", "finished", "error"]);
+  const eventTypes = new Set(["revisit", "replan", "astar_failed", "saved", "finished", "error", "recovery"]);
   let mode = ["reference", "online"], modeArgs = [];
   let selectedSlot = null;
   let deltaPoints = [], mapDeltaUnavailable = false;
@@ -780,6 +780,7 @@
         by(name).textContent = "";
       }
       by("policy").hidden = true;
+      by("collection").hidden = true;
       by("prompt").textContent = t("noEvents");
       renderFrames("history", null);
       renderFrames("preview", null);
@@ -812,6 +813,11 @@
         + (inputs.mapRev == null ? "" : " · " + t("inputMap") + " rev " + inputs.mapRev) : t("noInputs");
     by("phase").textContent = frame.phase ? t(frame.phase) : "";
     by("phase").hidden = !frame.phase;
+    by("collection").hidden = !live || !Number.isInteger(frame.samples);
+    by("collection").textContent = [
+      Number.isInteger(frame.samples) ? t("savedSamples") + " " + number(frame.samples) : "",
+      frame.actionSource ? t(frame.actionSource) : "",
+    ].filter(Boolean).join(" · ");
     const model = frame.model;
     by("policy").hidden = !model;
     if (model) by("policy").textContent = [model.checkpoint || model.name,
@@ -844,10 +850,19 @@
   }
 
   function play() {
+    if (live && !snapshots.length) return;
     playing = !playing;
     by("play").textContent = t(playing ? "pause" : "play");
     clearInterval(timer);
     if (!playing) return;
+    if (live) {
+      if (liveIndex >= snapshots.length - 1) chooseLive(0, true);
+      timer = setInterval(() => {
+        if (liveIndex >= snapshots.length - 1) play();
+        else chooseLive(liveIndex + 1, true);
+      }, 110);
+      return;
+    }
     if (demoStep >= route.path.at(-1)[0]) seekDemo(0);
     timer = setInterval(() => {
       seekDemo(demoStep + 15);
@@ -898,9 +913,22 @@
     by("latest").hidden = !pinned;
     range.max = snapshots.length - 1;
     range.value = liveIndex;
+    by("play").disabled = snapshots.length < 2;
     const state = snapshots[liveIndex];
     const lastEvent = snapshots.slice(0, liveIndex + 1).findLast(entry => entry.event);
-    frame = {...state, event: lastEvent ? {...lastEvent.event, step: lastEvent.step} : null};
+    if (!state.paths.executed.length) {
+      const stride = Math.max(1, Math.floor((liveIndex + 1) / 1400));
+      const executed = [];
+      for (let i = 0; i <= liveIndex; i += stride) {
+        const pose = snapshots[i].ego;
+        if (pose) executed.push([pose[0], pose[1], .12]);
+      }
+      if (liveIndex % stride && state.ego) executed.push([state.ego[0], state.ego[1], .12]);
+      frame = {...state, paths: {...state.paths, executed}};
+    } else {
+      frame = {...state};
+    }
+    frame.event = lastEvent ? {...lastEvent.event, step: lastEvent.step} : null;
     selectedCamera = selectedSlot == null ? null : activePreview()?.pos ?? null;
     const map = frame.map?.url;
     const delta = frame.map?.deltaUrl;
@@ -938,6 +966,7 @@
   }
 
   function subscribe(episode) {
+    if (playing) play();
     const generation = ++subscription;
     source?.close();
     if (nextRender) cancelAnimationFrame(nextRender);
@@ -952,6 +981,7 @@
     frame = null;
     range.max = 0;
     range.value = 0;
+    by("play").disabled = true;
     range.step = 1;
     timeline.replaceChildren();
     delete timeline.dataset.signature;
@@ -963,7 +993,6 @@
       if (subscription !== generation || state.episode !== episode || !Number.isInteger(state.seq)
         || state.seq <= (snapshots.at(-1)?.seq ?? -1)) return;
       snapshots.push(state);
-      if (snapshots.length > 240) snapshots.shift();
       if (nextRender) cancelAnimationFrame(nextRender);
       nextRender = requestAnimationFrame(() => {
         nextRender = null;
@@ -978,13 +1007,13 @@
 
   function setOptions(sequences, selected) {
     const select = by("sequence");
-    const signature = JSON.stringify([language, sequences.map(({episode, route}) => [episode, route])]);
+    const signature = JSON.stringify([language, sequences]);
     if (select.dataset.signature !== signature) {
       select.dataset.signature = signature;
       select.replaceChildren();
-      for (const {episode, route} of sequences) {
-        const label = route ? t(route) : "";
-        select.add(new Option(episode + (label ? " · " + label : ""), episode));
+      for (const {episode, route, label} of sequences) {
+        const routeLabel = route ? t(route) : "";
+        select.add(new Option((label || episode) + (routeLabel ? " · " + routeLabel : ""), episode));
       }
       select.disabled = sequences.length < 2;
     }
@@ -1009,10 +1038,15 @@
     else chooseDemo(episode);
   });
   by("play").addEventListener("click", play);
-  by("latest").addEventListener("click", () => chooseLive(snapshots.length - 1));
+  by("latest").addEventListener("click", () => {
+    if (playing) play();
+    chooseLive(snapshots.length - 1);
+  });
   range.addEventListener("input", () => {
-    if (live) chooseLive(Number(range.value), true);
-    else if (route) {
+    if (live) {
+      if (playing) play();
+      chooseLive(Number(range.value), true);
+    } else if (route) {
       if (playing) play();
       seekDemo(Number(range.value));
     }
@@ -1073,7 +1107,8 @@
   root.connectLive = (adapter) => {
     if (playing) play();
     live = adapter;
-    by("play").hidden = true;
+    by("play").hidden = false;
+    by("play").disabled = true;
     const update = (episodes) => {
       liveEpisodes = episodes;
       const selected = episodes.some(item => item.episode === selection) ? selection : episodes[0]?.episode ?? "";

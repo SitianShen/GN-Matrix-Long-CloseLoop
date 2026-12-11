@@ -15,7 +15,6 @@ from build_site import render_page
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,159}")
 MAX_LINE = 256 * 1024
-TOUCHBACK = 2 * 1024 * 1024
 MIME = {
     ".json": "application/json", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
     ".png": "image/png", ".webp": "image/webp",
@@ -42,11 +41,17 @@ class ViewerHandler(BaseHTTPRequestHandler):
             elif request.path == "/live.js" and self.server.events:
                 self.send_payload((HERE / "live.js").read_bytes(), "text/javascript; charset=utf-8")
             elif request.path == "/api/episodes" and self.server.events:
-                episodes = [
-                    {"episode": path.stem}
-                    for path in sorted(self.server.events.glob("*.jsonl"))
-                    if SAFE_NAME.fullmatch(path.stem) and path.is_file() and not path.is_symlink()
-                ]
+                episodes = []
+                for path in sorted(self.server.events.glob("*.jsonl")):
+                    if not SAFE_NAME.fullmatch(path.stem) or not path.is_file() or path.is_symlink():
+                        continue
+                    try:
+                        with path.open("rb") as stream:
+                            first = json.loads(stream.readline(MAX_LINE))
+                    except (OSError, ValueError):
+                        continue
+                    episodes.append({"episode": path.stem, "label": first.get("episodeLabel"),
+                                     "route": first.get("route")})
                 self.send_payload(json.dumps(episodes).encode(), "application/json")
             elif request.path == "/api/events" and self.server.events:
                 name = parse_qs(request.query).get("episode", [""])[0]
@@ -99,9 +104,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if last_id.isdecimal() and len(last_id) < 19 and int(last_id) <= size:
                 stream.seek(int(last_id))
             else:
-                stream.seek(max(0, size - TOUCHBACK))
-                if stream.tell():
-                    stream.readline()
+                stream.seek(0)
             heartbeat = 0.0
             while True:
                 start = stream.tell()
@@ -119,6 +122,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
                         payload = json.dumps(state, separators=(",", ":"), ensure_ascii=True).encode()
                         self.wfile.write(b"id: %d\ndata: %s\n\n" % (stream.tell(), payload))
                         self.wfile.flush()
+                        if state.get("done") is True:
+                            break
                     continue
                 stream.seek(start)
                 now = time.monotonic()

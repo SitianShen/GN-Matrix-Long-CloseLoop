@@ -62,6 +62,10 @@
           done = state.done === true;
           updateStatus(done ? "done" : "online", "online");
           update(state);
+          if (done) {
+            events.close();
+            clearInterval(watchdog);
+          }
         } catch {
           updateStatus("invalidEvent", "stale");
         }
@@ -69,7 +73,7 @@
       events.onopen = () => {
         updateStatus(last ? "reconnect" : "waitingEvents", last ? "online" : "waiting");
       };
-      events.onerror = () => updateStatus("connecting", "stale");
+      events.onerror = () => { if (!done) updateStatus("connecting", "stale"); };
       const watchdog = setInterval(() => {
         if (!done && last && Date.now() - last > 15000 && events.readyState === EventSource.OPEN) {
           updateStatus("stale", "stale", Math.round((Date.now() - last) / 1000));
