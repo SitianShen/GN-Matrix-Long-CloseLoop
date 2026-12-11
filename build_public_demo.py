@@ -46,44 +46,35 @@ BOXES += [
 ]
 
 
-def cloud():
-    rng = np.random.default_rng(243)
-    xyz, colors = [], []
-    for low, high, color in BOXES:
-        lo, hi = np.array(low), np.array(high)
-        for axis in range(3):
-            free = np.array([i for i in range(3) if i != axis])
-            area = np.prod((hi - lo)[free])
-            for side in [lo, hi]:
-                if axis == 2 and side[axis] > 2.3:
-                    continue
-                n = math.ceil(area * (48 if axis == 2 else 100))
-                points = rng.uniform(lo, hi, (n, 3))
-                points[:, axis] = side[axis]
-                xyz.append(points)
-                colors.append(np.array(color) + rng.normal(0, 9, (n, 3)))
-    points, rgb = np.concatenate(xyz), np.concatenate(colors)
-    valid = (points[:, 2] <= 2.28) & (points[:, 2] >= -.02)
-    packed = np.empty(valid.sum(), dtype=[("xyz", "<i2", (3,)), ("rgb", "u1", (3,))])
-    packed["xyz"] = np.rint(points[valid] * 100).astype("<i2")
-    packed["rgb"] = np.rint(rgb[valid]).clip(0, 255).astype(np.uint8)
-    return base64.b64encode(packed.tobytes()).decode()
+WIDTH, HEIGHT = 120, 86
+XX, YY = np.meshgrid(np.linspace(-.83, .83, WIDTH), np.linspace(.47, -.54, HEIGHT))
+TILT = .08
+VOXEL_SIZE = .068
+MIN_COVERAGE = .10
+PAIR_DISTANCE_M = .45
+PAIR_YAW_DEG = 15
 
 
-def render_camera(x, y, yaw):
-    width, height = 136, 94
-    xx, yy = np.meshgrid(np.linspace(-.83, .83, width), np.linspace(.47, -.54, height))
-    forward = np.array([math.cos(yaw), math.sin(yaw), 0])
-    right = np.array([forward[1], -forward[0], 0])
-    directions = forward + xx[..., None] * right + yy[..., None] * [0, 0, 1] - [0, 0, .08]
-    camera = np.array([x, y, 1.35])
-    distances = np.full((height, width), np.inf)
-    materials = np.zeros((height, width, 3))
-    shade = np.ones((height, width))
-    floor = np.zeros((height, width), dtype=bool)
+def camera(x, y, yaw):
+    origin = np.array([x, y, 1.35], dtype=np.float32)
+    forward = np.array([math.cos(yaw), math.sin(yaw)], dtype=np.float32)
+    right = np.array([forward[1], -forward[0]], dtype=np.float32)
+    return origin, forward, right
+
+
+def render_observation(x, y, yaw):
+    """Simulate the observation sensor. Only executed cameras call this function."""
+    origin, forward, right = camera(x, y, yaw)
+    directions = np.dstack(
+        (forward[0] + XX * right[0], forward[1] + XX * right[1], YY - TILT)
+    )
+    distances = np.full((HEIGHT, WIDTH), np.inf)
+    materials = np.zeros((HEIGHT, WIDTH, 3))
+    shade = np.ones((HEIGHT, WIDTH))
+    floor = np.zeros((HEIGHT, WIDTH), dtype=bool)
     inv = 1.0 / np.where(abs(directions) < 1e-8, 1e-8, directions)
     for low, high, color in BOXES + [((0, 0, 2.68), (15, 11, 2.72), (210, 212, 202))]:
-        first, second = (np.array(low) - camera) * inv, (np.array(high) - camera) * inv
+        first, second = (np.array(low) - origin) * inv, (np.array(high) - origin) * inv
         near_by_axis = np.minimum(first, second)
         near = near_by_axis.max(axis=2)
         far = np.maximum(first, second).min(axis=2)
@@ -92,16 +83,88 @@ def render_camera(x, y, yaw):
         materials[visible] = color
         shade[visible] = np.array([.78, .91, 1.03])[near_by_axis[visible].argmax(axis=1)]
         floor[visible] = high[2] == 0
-    depth = np.where(np.isfinite(distances), distances, 20)
-    pos = camera + depth[..., None] * directions
-    floor_grid = (np.mod(pos[..., 0] + .66, .48) < .018) | (np.mod(pos[..., 1], 1.18) < .017)
+    finite = np.isfinite(distances)
+    depth = np.where(finite, distances, 20)
+    positions = origin + depth[..., None] * directions
+    floor_grid = (np.mod(positions[..., 0] + .66, .48) < .018) | (np.mod(positions[..., 1], 1.18) < .017)
     shade[floor & floor_grid] *= .83
-    shade *= (1 - .075 * (xx * xx + yy * yy)) * (1 / (1 + depth * .045) + .08)
-    grain = np.sin(pos[..., 0] * 39 + pos[..., 1] * 11 + pos[..., 2] * 33) * 1.6
-    rgb = materials * shade[..., None] + grain[..., None] + [11, 13, 16]
+    shade *= (1 - .075 * (XX * XX + YY * YY)) * (1 / (1 + depth * .045) + .08)
+    grain = np.sin(positions[..., 0] * 39 + positions[..., 1] * 11 + positions[..., 2] * 33) * 1.6
+    rgb = (materials * shade[..., None] + grain[..., None] + [11, 13, 16]).clip(0, 255).astype("uint8")
+    # Ignore the ceiling in the maintained map to give the orbit view a cutaway.
+    usable = finite & (positions[..., 2] <= 2.4) & (depth < 15)
+    return rgb, positions[usable].astype(np.float32), rgb[usable]
+
+
+def encode_rgb(rgb):
     stream = io.BytesIO()
-    Image.fromarray(rgb.clip(0, 255).astype("uint8"), "RGB").save(stream, "WEBP", quality=42, method=6)
+    Image.fromarray(rgb, "RGB").save(stream, "WEBP", quality=42, method=4)
     return "data:image/webp;base64," + base64.b64encode(stream.getvalue()).decode()
+
+
+def encode_points(points, colors):
+    packed = np.empty(len(points), dtype=[("xyz", "<i2", (3,)), ("rgb", "u1", (3,))])
+    packed["xyz"] = np.rint(points * 100).astype("<i2")
+    packed["rgb"] = colors
+    return base64.b64encode(packed.tobytes()).decode()
+
+
+def fill_nearby(rgb, supported):
+    """Fill pixels at Euclidean distance <= 2 from a z-buffer hit."""
+    covered = supported.copy()
+    shifted = np.pad(supported, 2, constant_values=False)
+    samples = np.pad(rgb, ((2, 2), (2, 2), (0, 0)), constant_values=0)
+    offsets = sorted((dx * dx + dy * dy, dx, dy) for dx in range(-2, 3)
+                     for dy in range(-2, 3) if 0 < dx * dx + dy * dy <= 4)
+    for _, dx, dy in offsets:
+        ys, xs = slice(2 + dy, HEIGHT + 2 + dy), slice(2 + dx, WIDTH + 2 + dx)
+        fill = ~covered & shifted[ys, xs]
+        rgb[fill] = samples[ys, xs][fill]
+        covered |= fill
+    return float(covered.mean())
+
+
+class CausalPointMap:
+    """Accumulate observed voxels and use this same snapshot for all novel views."""
+
+    def __init__(self):
+        self.voxels = set()
+        self.points = np.empty((0, 3), dtype=np.float32)
+        self.colors = np.empty((0, 3), dtype=np.uint8)
+
+    def add(self, points, colors):
+        grid = np.floor(points / VOXEL_SIZE).astype(np.int32)
+        keys, indices = np.unique(grid, axis=0, return_index=True)
+        new = []
+        for key, index in zip(map(tuple, keys), indices):
+            if key not in self.voxels:
+                self.voxels.add(key)
+                new.append(index)
+        added = np.rint(points[new] * 100).astype(np.float32) / 100
+        added_rgb = colors[new]
+        self.points = np.concatenate((self.points, added))
+        self.colors = np.concatenate((self.colors, added_rgb))
+        return encode_points(added, added_rgb), len(added)
+
+    def render(self, x, y, yaw):
+        hit = np.zeros((HEIGHT, WIDTH), dtype=bool)
+        rgb = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
+        origin, forward, right = camera(x, y, yaw)
+        relative = self.points - origin
+        z = relative[:, :2] @ forward
+        front = z > .025
+        relative, z = relative[front], z[front]
+        u = (relative[:, :2] @ right) / z
+        v = relative[:, 2] / z + TILT
+        px = np.rint((u + .83) * ((WIDTH - 1) / 1.66)).astype(int)
+        py = np.rint((.47 - v) * ((HEIGHT - 1) / 1.01)).astype(int)
+        visible = (px >= 0) & (py >= 0) & (px < WIDTH) & (py < HEIGHT)
+        pixels = np.ravel_multi_index((py[visible], px[visible]), hit.shape)
+        order = np.argsort(z[visible], kind="stable")
+        indices, first = np.unique(pixels[order], return_index=True)
+        hit.flat[indices] = True
+        rgb.reshape(-1, 3)[indices] = self.colors[front][visible][order[first]]
+        return rgb, fill_nearby(rgb, hit)
 
 
 ROUTES = [
@@ -120,41 +183,109 @@ ROUTES = [
 ]
 
 
+def rounded_path(waypoints):
+    """Round ordinary corners and retain in-place yaw on tight reversals."""
+    waypoints = np.asarray(waypoints, dtype=np.float64)
+    knots = [waypoints[0]]
+    waypoint_knots = [0]
+    for before, at, after in zip(waypoints, waypoints[1:], waypoints[2:]):
+        incoming, outgoing = at - before, after - at
+        length_in, length_out = np.linalg.norm(incoming), np.linalg.norm(outgoing)
+        along, next_dir = incoming / length_in, outgoing / length_out
+        if -.80 < float(along @ next_dir) < .999:
+            cut = min(.65, .31 * length_in, .31 * length_out)
+            start, end = at - along * cut, at + next_dir * cut
+            u = np.linspace(0, 1, 15)[:, None]
+            curve = (1 - u) ** 2 * start + 2 * u * (1 - u) * at + u ** 2 * end
+            waypoint_knots.append(len(knots) + len(curve) // 2)
+            knots.extend(curve)
+        else:
+            waypoint_knots.append(len(knots))
+            knots.append(at)
+    knots.append(waypoints[-1])
+    waypoint_knots.append(len(knots) - 1)
+    polyline = np.array(knots)
+    distances = np.r_[0, np.cumsum(np.linalg.norm(np.diff(polyline, axis=0), axis=1))]
+    sample = np.r_[np.arange(0, distances[-1], .075), distances[-1]]
+    positions = np.column_stack([np.interp(sample, distances, axis) for axis in polyline.T])
+    deltas = np.diff(positions, axis=0)
+    headings = np.arctan2(deltas[:, 1], deltas[:, 0])
+    headings = np.r_[headings, headings[-1]]
+    steps, moving_indices = [], []
+    for (x, y), heading in zip(positions, headings):
+        if steps:
+            previous = steps[-1][3]
+            dyaw = math.atan2(math.sin(heading - previous), math.cos(heading - previous))
+            turns = math.ceil(abs(dyaw) / math.radians(14))
+            if turns > 1:
+                px, py = steps[-1][1:3]
+                for t in range(1, turns):
+                    yaw = previous + dyaw * t / turns
+                    steps.append([len(steps) * 3, px, py, round(yaw, 4)])
+        moving_indices.append(len(steps))
+        steps.append([len(steps) * 3, round(x, 3), round(y, 3), round(heading, 4)])
+    seen = set()
+    visits = []
+    for index, point in zip(waypoint_knots, map(tuple, waypoints)):
+        if point in seen:
+            nearest = int(np.argmin(abs(sample - distances[index])))
+            visits.append(steps[moving_indices[nearest]][0])
+        seen.add(point)
+    return steps, visits, float(distances[-1])
+
+
+def planned_views(captures, source, phase):
+    """An illustrative plan made at the source query for use at the next query."""
+    for index in range(source + 2, min(source + 10, len(captures))):
+        target_step, x, y, yaw = captures[index]
+        offset = .17 + .16 * math.sin(index / 7 + phase)
+        px, py = x - math.sin(yaw) * offset, y + math.cos(yaw) * offset
+        pyaw = yaw + .13 * math.cos(index / 6 + phase)
+        error = [math.hypot(px - x, py - y), abs(math.degrees(yaw - pyaw))]
+        yield index, target_step, px, py, pyaw, error
+
+
 def route_records(kind, waypoints, prompt, index):
-    route, traversed, visits = [], set(), []
-    distance = 0.0
-    for a, b in zip(waypoints, waypoints[1:]):
-        if a in traversed and route:
-            visits.append(3 * len(route))
-        traversed.add(a)
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        meters = math.hypot(dx, dy)
-        count = max(1, math.ceil(meters / .075))
-        heading = math.atan2(dy, dx)
-        for n in range(count):
-            route.append([len(route) * 3, round(a[0] + dx * n / count, 3),
-                          round(a[1] + dy * n / count, 3), round(heading, 3)])
-        distance += meters
-    route.append([len(route) * 3, *waypoints[-1], route[-1][3]])
-    frames = []
-    for i in np.unique(np.linspace(0, len(route) - 1, 76, dtype=int)):
-        step, x, y, yaw = route[i]
-        shift = .26 + .12 * math.sin(i / 14)
-        px, py = x - math.sin(yaw) * shift, y + math.cos(yaw) * shift
-        pyaw = yaw + .10 * math.cos(i / 10)
-        if any(lo[0] < px < hi[0] and lo[1] < py < hi[1] and lo[2] < 1.35 < hi[2] for lo, hi, _ in BOXES):
-            px, py = x, y
-        frames.append([step, render_camera(x, y, yaw), render_camera(px, py, pyaw),
-                       [round(px, 3), round(py, 3), .10], [round(math.hypot(px - x, py - y), 3), round(abs(math.degrees(yaw - pyaw)), 2)]])
-    return {"episode": "SIM-0" + str(index), "route": kind, "prompt": prompt,
-            "length": round(distance, 1), "revisits": visits, "path": route, "frames": frames}
+    path, visits, distance = rounded_path(waypoints)
+    indices = np.unique(np.r_[np.linspace(0, len(path) - 1, 56, dtype=int),
+                              np.array(visits, dtype=int) // 3])
+    poses = [path[i] for i in indices]
+    memory = CausalPointMap()
+    captures = []
+    next_plan = []
+    for i, (step, x, y, yaw) in enumerate(poses):
+        observation, points, colors = render_observation(x, y, yaw)
+        mesh_delta, added = memory.add(points, colors)
+        previews = []
+        for slot in range(8):
+            item = {"label": "P" + str(slot + 1), "slot": slot, "valid": False}
+            if slot < len(next_plan):
+                target, target_step, px, py, pyaw, error = next_plan[slot]
+                rgb, coverage = memory.render(px, py, pyaw)
+                valid = coverage >= MIN_COVERAGE
+                item.update(valid=valid, coverage=round(coverage, 6),
+                            targetStep=target_step, pos=[round(px, 3), round(py, 3), .1])
+                if valid:
+                    item["url"] = encode_rgb(rgb)
+                    if error[0] <= PAIR_DISTANCE_M and error[1] <= PAIR_YAW_DEG:
+                        item.update(match=target, distanceM=round(error[0], 3), yawErrorDeg=round(error[1], 2))
+            else:
+                item["detailKey"] = "noPlan" if i == 0 else "noCandidatePose"
+            previews.append(item)
+        captures.append({
+            "step": step, "rgb": encode_rgb(observation), "delta": mesh_delta, "added": added,
+            "mapRev": i + 1, "query": i, "sourceQuery": i - 1, "preview": previews,
+        })
+        next_plan = list(planned_views(poses, i, index))
+    return {"episode": f"SIM-{index:02d}", "route": kind, "prompt": prompt,
+            "length": round(distance, 1), "revisits": visits, "path": path, "captures": captures}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    payload = {"synthetic": True, "bounds": BOUNDS, "cloud": cloud(),
+    payload = {"synthetic": True, "bounds": BOUNDS, "minCoverage": MIN_COVERAGE,
                "routes": [route_records(*row, index=i) for i, row in enumerate(ROUTES, 1)]}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")

@@ -213,7 +213,7 @@
 #gn-loop-viewer .frame-tile img, #gn-loop-viewer .missing { display: block; width: 100%; aspect-ratio: 1.62; object-fit: cover; }
 #gn-loop-viewer .frame-tile.proxy img { filter: saturate(.58) contrast(.93); }
 #gn-loop-viewer .missing { background: repeating-linear-gradient(-45deg,#152132,#152132 6px,#1d2c43 6px,#1d2c43 8px); }
-#gn-loop-viewer .frame-label { display: block; padding: 2px 4px; min-height: 19px; font: 10px/15px ui-monospace, monospace; white-space: nowrap; }
+#gn-loop-viewer .frame-label { display: block; padding: 2px 4px; min-height: 19px; font: 10px/15px ui-monospace, monospace; overflow-wrap: anywhere; }
 #gn-loop-viewer .empty { grid-column: 1/-1; color: var(--secondary); font-size: 12px; padding: 10px 3px; }
 #gn-loop-viewer dialog {
   border: 1px solid var(--edge); border-radius: 9px; background: var(--panel);
@@ -283,7 +283,13 @@
   };
   const number = (value) => new Intl.NumberFormat(language, {maximumFractionDigits: 2}).format(value);
   const stepText = (value) => t("step") + " " + value;
-  const describe = item => item?.detailKey ? t(item.detailKey) : item?.detail;
+  const percent = value => number(value * 100) + "%";
+  const describe = item => [
+    Number.isFinite(item?.coverage) ? t("coverage") + " " + percent(item.coverage) : "",
+    Number.isFinite(item?.coverage) && Number.isFinite(frame?.input?.minCoverage)
+      ? t("coverageMin") + " " + percent(frame.input.minCoverage) : "",
+    item?.detailKey ? t(item.detailKey) : item?.detail,
+  ].filter(Boolean).join(" · ");
   const eventTypes = new Set(["revisit", "replan", "astar_failed", "saved", "finished", "error"]);
   let mode = ["reference", "online"], modeArgs = [];
   let selectedSlot = null;
@@ -300,7 +306,25 @@
   let selectedCamera = null, playing = false, timer;
   let angle = -.32, tilt = .73, zoom = 1, following = false, gesture = null;
   let redraw, nextRender;
-  const demoCloud = demo ? decode(demo.cloud) : [];
+  const referenceCloud = demo?.cloud ? decode(demo.cloud) : [];
+  const replayGeometry = {index: -1, captures: null, points: [], delta: []};
+  const decodedDeltas = new WeakMap();
+
+  function applyReplayGeometry(captures, index) {
+    if (replayGeometry.captures === captures && replayGeometry.index === index) return;
+    if (replayGeometry.captures !== captures || replayGeometry.index > index) {
+      replayGeometry.index = -1;
+      replayGeometry.points = [];
+      replayGeometry.captures = captures;
+    }
+    for (let i = replayGeometry.index + 1; i <= index; i++) {
+      const capture = captures[i];
+      if (!decodedDeltas.has(capture)) decodedDeltas.set(capture, decode(capture.delta));
+      replayGeometry.delta = decodedDeltas.get(capture);
+      replayGeometry.points = replayGeometry.points.concat(replayGeometry.delta);
+    }
+    replayGeometry.index = index;
+  }
   let live = null, source = null, selection = "", snapshots = [], liveEpisodes = [];
   let liveIndex = 0, subscription = 0;
   let mapPoints = [], currentGeometry = null, geometryRequest, mapUnavailable = false;
@@ -355,39 +379,37 @@
     const index = Math.round(demoStep / 3);
     const [step, x, y, yaw] = route.path[index];
     const cutoff = route.path.length - 1;
-    const query = Math.floor(step / 8);
     const executed = samplePath(route.path, index);
     const teacher = samplePath(route.path, Math.min(index + 48, cutoff), index);
-    const future = [[x, y, .1]];
-    const prior = route.frames.filter(f => f[0] <= step);
-    const after = route.frames.filter(f => f[0] > step);
-    const history = prior.slice(-8).map(([id, url], i, arr) => ({
-      label: "s" + id, step: id, url, current: id === step, recent: i === arr.length - 1,
+    const [past, capture, priorCapture] = demo.synthetic ? (() => {
+      const i = route.captures.findLastIndex(item => item.step <= step);
+      applyReplayGeometry(route.captures, i);
+      return [route.captures.slice(Math.max(0, i - 7), i + 1).map(item => [item.step, item.rgb]),
+        route.captures[i], route.captures[i - 1]];
+    })() : [route.frames.filter(item => item[0] <= step).slice(-8), null, null];
+    const history = past.map(([id, url], i) => ({
+      label: "s" + id, step: id, url, current: id === step, recent: i === past.length - 1,
       detailKey: demo.synthetic ? "simulatedRgb" : "referenceRgb",
     }));
-    const previewFrames = Array.from({length: 8}, (_, i) => {
-      const match = after[i];
-      const p = route.path[Math.min(index + (i + 1) * 3, cutoff)];
-      const spread = (i + 1) * (0.068 + 0.047 * Math.sin(index / 18));
-      const pos = match?.[3] ?? [p[1] - Math.sin(p[3]) * spread, p[2] + Math.cos(p[3]) * spread, .10];
-      future.push(pos);
-      const valid = Boolean(match) && i !== 6;
+    const preview = (capture?.preview ?? []).map(item => {
+      const match = route.captures[item.match];
       return {
-        label: "P" + (i + 1), slot: i, pos, valid, targetStep: match?.[0],
-        url: valid ? (match[2] ?? match[1]) : null, proxy: !demo.synthetic,
-        detailKey: !valid ? "invalidExample" : demo.synthetic ? "simulatedRgb" : "previewProxy",
-        observed: valid && demo.synthetic ? {url: match[1], step: match[0], detailKey: "simulatedRgb",
-          distanceM: match[4]?.[0], yawErrorDeg: match[4]?.[1]} : null,
+        ...item,
+        observed: match ? {url: match.rgb, step: match.step, detailKey: "simulatedRgb",
+          distanceM: item.distanceM, yawErrorDeg: item.yawErrorDeg} : null,
       };
     });
+    const future = capture
+      ? [route.path[Math.round(capture.step / 3)].slice(1, 3).concat(.1), ...preview.filter(item => item.pos).map(item => item.pos)]
+      : [];
     return {
-      episode: route.episode, step, query, prompt: route.prompt,
+      episode: route.episode, step, query: capture?.query, prompt: route.prompt,
       ego: [x, y, yaw], goal: route.path.at(-1).slice(1, 3),
       paths: {executed, teacher, preview: future}, bounds: demo.bounds,
-      map: {backend: demo.synthetic ? "Sim" : "InteriorGS", step: step - (step % 12), rev: Math.floor(step / 12)},
-      observation: history.at(-1), demoIndex: index,
-      input: {query, step, history, preview: previewFrames, sourceQuery: Math.max(0, query - 1),
-        mapRev: Math.max(0, Math.floor(step / 12) - 1), demo: true},
+      map: capture ? {backend: "RGB-D", step: capture.step, rev: capture.mapRev, added: capture.added} : null,
+      observation: history.at(-1),
+      input: {query: capture?.query, step: capture?.step, history, preview, sourceQuery: capture?.sourceQuery,
+        sourceStep: priorCapture?.step, mapRev: capture?.mapRev, minCoverage: demo.minCoverage, demo: true},
       phase: index === cutoff ? "replayEnd" : "phaseDemo", route: route.route,
       event: replayEvents.findLast(event => event.at <= step),
     };
@@ -466,25 +488,10 @@
     }
     path([[x1,y1],[x2,y1],[x2,y2],[x1,y2],[x1,y1]], "#526781", .85);
 
-    const points = frame.input?.demo ? demoCloud : mapPoints;
-    const visited = new Set();
-    const older = new Set();
-    if (frame.input?.demo) {
-      const committed = Math.floor(frame.demoIndex / 4) * 4;
-      for (let i = 0; i <= committed; i += 2) {
-        const [, x, y] = route.path[i];
-        const cx = Math.floor(x / .55), cy = Math.floor(y / .55);
-        for (let dx = -3; dx <= 3; dx++) {
-          for (let dy = -3; dy <= 3; dy++) {
-            if (dx * dx + dy * dy > 10) continue;
-            const key = (cx + dx) * 10000 + cy + dy;
-            visited.add(key);
-            if (i < committed - 10) older.add(key);
-          }
-        }
-      }
-    }
-
+    const points = frame.input?.demo
+      ? demo.synthetic ? replayGeometry.points : referenceCloud
+      : mapPoints;
+    const highlights = frame.input?.demo && demo.synthetic ? replayGeometry.delta : deltaPoints;
     const dots = [];
     const spacing = Math.max(1, Math.ceil(points.length / 33000));
     for (let i = 0; i < points.length; i += spacing) {
@@ -492,25 +499,21 @@
       if (bird && (p[2] < .22 || p[2] > 1.43)) continue;
       const [px, py, z] = project(p);
       if (px < 0 || px >= w || py < 0 || py >= h) continue;
-      const key = Math.floor(p[0] / .55) * 10000 + Math.floor(p[1] / .55);
-      const seen = !frame.input?.demo || visited.has(key);
-      const fresh = frame.input?.demo && seen && !older.has(key);
-      dots.push([px, py, z, p, seen, fresh]);
+      dots.push([px, py, z, p]);
     }
     if (!bird) dots.sort((a, b) => a[2] - b[2]);
-    const dot = bird ? 1.2 : Math.max(1.18, Math.min(2.8, scale / 12));
-    for (const [px, py, , p, seen, fresh] of dots) {
-      ctx.globalAlpha = fresh ? (bird ? .45 : .92) : seen ? (bird ? .22 : .79) : (bird ? .15 : .16);
-      ctx.fillStyle = fresh ? "#81f5e0" : bird ? "#91a8c5" : "rgb(" + (p[3] * .78 + 39) + "," + (p[4] * .82 + 42) + "," + (p[5] * .87 + 48) + ")";
+    const dot = bird ? 1.25 : Math.max(1.35, Math.min(3.05, scale / 11));
+    for (const [px, py, , p] of dots) {
+      ctx.globalAlpha = bird ? .34 : .82;
+      ctx.fillStyle = bird ? "#91a8c5" : "rgb(" + (p[3] * .78 + 39) + "," + (p[4] * .82 + 42) + "," + (p[5] * .87 + 48) + ")";
       ctx.fillRect(px, py, dot, dot);
     }
-    ctx.globalAlpha = 1;
     ctx.fillStyle = "#81f5e0";
-    ctx.globalAlpha = bird ? .45 : .86;
-    for (const p of deltaPoints) {
+    ctx.globalAlpha = bird ? .55 : .91;
+    for (const p of highlights) {
       if (bird && (p[2] < .22 || p[2] > 1.43)) continue;
       const [px, py] = project(p);
-      ctx.fillRect(px, py, dot + .4, dot + .4);
+      ctx.fillRect(px, py, dot + .45, dot + .45);
     }
     ctx.globalAlpha = 1;
 
@@ -619,7 +622,8 @@
     const items = [
       {role: "ego", title: frame?.observation && frame.observation.step !== frame.step ? "egoRecent" : "egoNow",
         frame: frame?.observation, empty: "noObs"},
-      {role: "candidate", title: "candidate", frame: candidate, empty: candidate?.valid === false ? "invalid" : "noCandidate"},
+      {role: "candidate", title: "candidate", frame: candidate, empty: candidate?.valid === false
+        ? candidate.detailKey ?? "invalid" : !live && !demo?.synthetic ? "noPreviewReference" : "noCandidate"},
       {role: "arrived", title: "arrival", frame: associated, empty: frame?.input?.demo && !demo?.synthetic ? "noMatchReference" : "noMatch"},
     ];
     const grid = by("compare-grid");
@@ -630,6 +634,7 @@
       candidate.label, Number.isInteger(candidate.targetStep) ? t("steps", candidate.targetStep) : "",
       associated ? [Number.isFinite(associated.distanceM) ? number(associated.distanceM) + " m" : "",
         Number.isFinite(associated.yawErrorDeg) ? number(associated.yawErrorDeg) + "°" : ""].filter(Boolean).join(" / ") : "",
+      describe(candidate),
     ].filter(Boolean).join(" · ") : "";
     grid.replaceChildren();
     for (const item of items) {
@@ -683,7 +688,7 @@
     if (!items?.length) {
       const message = document.createElement("div");
       message.className = "empty";
-      message.textContent = t("noInputs");
+      message.textContent = t(name === "preview" && frame?.input?.demo && !demo.synthetic ? "noPreviewReference" : "noInputs");
       strip.append(message);
       return;
     }
@@ -700,7 +705,8 @@
       const label = document.createElement("span");
       label.className = "frame-label";
       label.textContent = [item.label, item.current ? t("current") : item.recent ? t("recent") :
-        item.valid === false ? t("invalid") : ""].filter(Boolean).join(" · ");
+        item.valid === false ? t("invalid") : "", Number.isFinite(item.coverage) ? percent(item.coverage) : ""]
+        .filter(Boolean).join(" · ");
       if (medium instanceof HTMLImageElement) {
         medium.addEventListener("error", () => {
           const missing = document.createElement("span");
@@ -768,7 +774,7 @@
   }
 
   function paintState() {
-    by("delta-key").hidden = !(frame?.input?.demo || frame?.map?.deltaUrl);
+    by("delta-key").hidden = !(frame?.map?.added > 0 || frame?.map?.deltaUrl);
     if (!frame) {
       for (const name of ["step", "map-meta", "plan-meta", "input-meta", "phase", "history-meta", "preview-meta"]) {
         by(name).textContent = "";
@@ -795,10 +801,8 @@
         mapUnavailable ? t("noMapAsset") : mapDeltaUnavailable ? t("missingDelta") : "",
       ].filter(Boolean).join(" · ")
       : t("noMap");
-    by("map-meta").textContent = !live
-      ? [t(demo.synthetic ? "simulatedMap" : "referenceMap"), "rev " + frame.map.rev,
-        age > 0 ? t("mapAge", age) : ""].filter(Boolean).join(" · ")
-      : description;
+    by("map-meta").textContent = live ? description : demo.synthetic
+      ? t("simulatedMap") + " · " + description : t("referenceMap");
     by("plan-meta").textContent = live
       ? t("egoExecuted") + " · " + t("query") + " " + (frame.query ?? "—")
       : t(frame.route) + " · " + number(route.length) + " m · " + t("planDemo");
@@ -817,11 +821,12 @@
         ? t(model.previewTrained ? "trained" : "zeroInit") : "",
     ].filter(Boolean).join(" · ");
     by("history-meta").textContent = inputs ? t("frames", inputs.history.length) : "";
-    by("preview-meta").textContent = inputs ? t("valid", inputs.preview.filter(item => item.valid !== false).length, inputs.preview.length)
+    by("preview-meta").textContent = inputs?.preview.length ? t("valid", inputs.preview.filter(item => item.valid !== false).length, inputs.preview.length)
       + " · " + t(inputs.demo ? "sourceDemo" : "source") + " "
       + (Number.isInteger(inputs.sourceQuery) && inputs.sourceQuery >= 0 ? "#" + inputs.sourceQuery : "—")
       + (Number.isInteger(inputs.sourceStep) && inputs.sourceStep >= 0 ? " / " + stepText(inputs.sourceStep) : "")
-      + (inputs.demo && inputs.mapRev != null ? " · " + t("inputMap") + " rev " + inputs.mapRev : "") : "";
+      + (inputs.demo && inputs.mapRev != null ? " · " + t("inputMap") + " rev " + inputs.mapRev : "")
+      : inputs?.demo && !demo.synthetic ? t("noPreviewReference") : "";
     renderFrames("history", inputs?.history ?? null);
     renderFrames("preview", inputs?.preview ?? null);
     renderComparison();
