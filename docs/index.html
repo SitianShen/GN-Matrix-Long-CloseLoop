@@ -281,8 +281,10 @@
     noMatchReference: "参考回放无候选配对记录", invalid: "无效", noPreviewReference: "参考回放未记录在线 Preview", coverage: "覆盖率", coverageMin: "阈值",
     missing: "缺图", current: "当前", recent: "最近", inspectFrame: "查看帧",
     capturedFrame: "采集输入帧", noInputs: "等待本次 DiT 查询的输入", noEvents: "等待序列事件",
-    noMap: "等待地图", loadingMap: "正在更新点云", waitingPlaybackMap: "等待地图后继续播放", playbackMapError: "地图加载失败，播放已暂停", noCoordinates: "等待地图与坐标", noMapAsset: "地图资源缺失",
-    missingDelta: "增量未加载", delta: "新增", mapAge: age => "滞后 " + age + " 步",
+    noMap: "等待地图", noCoordinates: "等待地图与坐标",
+    waitingStep: step => "等待第 " + step + " 步的地图和图像", stepLoadError: "素材加载失败，请重试",
+    mapUpdatedAt: step => "该地图最近更新于第 " + step + " 步", noQueryAtStep: "此步未请求 DiT",
+    delta: "新增", mapAge: age => "滞后 " + age + " 步",
     step: "步", steps: count => "环境步 " + count, frames: n => n + " 帧", query: "查询",
     valid: (n, all) => n + "/" + all + " 有效", source: "来源查询",
     sourceDemo: "示意来源", inputMap: "输入地图", waiting: "等待采集", waitingEvents: "等待采集事件",
@@ -324,8 +326,10 @@
     noPreviewReference: "Online previews were not recorded in this replay", coverage: "Coverage", coverageMin: "Minimum", missing: "Missing", current: "Current",
     recent: "Most recent", inspectFrame: "Inspect frame", capturedFrame: "Capture input frame",
     noInputs: "Awaiting DiT query inputs", noEvents: "Awaiting sequence events",
-    noMap: "Awaiting map", loadingMap: "Loading point cloud", waitingPlaybackMap: "Waiting for map to resume playback", playbackMapError: "Map failed to load. Playback paused.", noCoordinates: "Awaiting map and coordinates", noMapAsset: "Map asset missing",
-    missingDelta: "Map delta unavailable", delta: "New points", mapAge: age => age + " steps behind",
+    noMap: "Awaiting map", noCoordinates: "Awaiting map and coordinates",
+    waitingStep: step => "Waiting for the map and images for step " + step, stepLoadError: "Assets failed to load. Retry.",
+    mapUpdatedAt: step => "Map last updated at step " + step, noQueryAtStep: "No DiT query at this step",
+    delta: "New points", mapAge: age => age + " steps behind",
     step: "Step", steps: count => "Env step " + count, frames: n => n + " frames", query: "Query",
     valid: (n, all) => n + "/" + all + " valid", source: "Source query",
     sourceDemo: "Illustrative source", inputMap: "Input map", waiting: "Awaiting collector", waitingEvents: "Awaiting events",
@@ -413,10 +417,9 @@
     replayGeometry.index = index;
   }
   let live = null, source = null, selection = "", snapshots = [], liveEpisodes = [];
-  let liveIndex = 0, subscription = 0;
-  const geometryCache = new Map();
-  let geometryRequest = null, requestedGeometry = null, displayedGeometry = null;
-  let playbackMapWait = null, playbackMapError = null;
+  let liveIndex = -1, subscription = 0, syncIndices = [];
+  let displayedGeometry = null, pendingLive = null, liveLoadError = false, advanceAt = 0;
+  const geometryCache = new Map(), imageCache = new Map();
 
   function decode(encoded) {
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
@@ -692,7 +695,7 @@
     const medium = document.createElement(item?.url && item.valid !== false ? "img" : "span");
     if (medium instanceof HTMLImageElement) {
       medium.alt = "";
-      medium.loading = "lazy";
+      medium.loading = live ? "eager" : "lazy";
       medium.src = item.url;
     } else {
       medium.className = "missing";
@@ -778,7 +781,8 @@
     if (!items?.length) {
       const message = document.createElement("div");
       message.className = "empty";
-      message.textContent = t(name === "preview" && frame?.input?.demo && !demo.synthetic ? "noPreviewReference" : "noInputs");
+      message.textContent = t(name === "preview" && frame?.input?.demo && !demo.synthetic
+        ? "noPreviewReference" : live && frame?.done ? "noQueryAtStep" : "noInputs");
       strip.append(message);
       return;
     }
@@ -864,37 +868,28 @@
   }
 
   function paintMapState() {
-    if (!frame) {
-      by("delta-key").hidden = true;
-      return;
-    }
-    const map = live ? displayedGeometry?.map ?? frame.map : frame.map;
-    const exact = requestedGeometry && geometryCache.get(requestedGeometry.key);
-    const age = live
-      ? (requestedGeometry && displayedGeometry ? requestedGeometry.step - displayedGeometry.step : 0)
-      : (Number.isInteger(map?.step) ? frame.step - map.step : 0);
-    const loadStatus = playbackMapError ? t("playbackMapError")
-      : playbackMapWait ? t("waitingPlaybackMap")
-      : live && requestedGeometry && !exact ? t("loadingMap") : "";
+    const map = frame?.map;
     by("delta-key").hidden = live ? !displayedGeometry?.delta.length : !map?.added;
+    const loadStatus = pendingLive ? t("waitingStep", snapshots[syncIndices[pendingLive.index]].step)
+      : liveLoadError ? t("stepLoadError") : "";
     const description = map ? [
       map.backend,
       map.rev == null ? "" : "rev " + map.rev,
-      map.step == null ? "" : stepText(map.step),
-      age > 0 ? t("mapAge", age) : "",
+      live || Number.isInteger(map.step) ? stepText(live ? frame.step : map.step) : "",
+      !live && frame.step > map.step ? t("mapAge", frame.step - map.step) : "",
       Number.isFinite(map.added) ? t("delta") + " +" + number(map.added) : "",
       loadStatus,
-      exact?.mapUnavailable ? t("noMapAsset") : "",
-      exact?.deltaUnavailable ? t("missingDelta") : "",
     ].filter(Boolean).join(" · ") : (loadStatus || t("noMap"));
-    by("map-meta").textContent = live ? description : demo.synthetic
+    const label = by("map-meta");
+    label.textContent = live || !frame ? description : demo.synthetic
       ? t("simulatedMap") + " · " + description : t("referenceMap");
+    label.title = live && Number.isInteger(map?.step) ? t("mapUpdatedAt", map.step) : "";
   }
 
   function paintState() {
     paintMapState();
     if (!frame) {
-      for (const name of ["step", "map-meta", "plan-meta", "input-meta", "phase", "history-meta", "preview-meta"]) {
+      for (const name of ["step", "plan-meta", "input-meta", "phase", "history-meta", "preview-meta"]) {
         by(name).textContent = "";
       }
       by("policy").hidden = true;
@@ -910,13 +905,15 @@
     const inputs = frame.input;
     if (by("prompt").textContent !== frame.prompt) by("prompt").textContent = frame.prompt;
     by("step").textContent = stepText(frame.step);
+    range.setAttribute("aria-valuetext", stepText(frame.step));
     by("plan-meta").textContent = live
       ? t("egoExecuted") + " · " + t("query") + " " + (frame.query ?? "—")
       : t(frame.route) + " · " + number(route.length) + " m · " + t("planDemo");
     by("input-meta").textContent = !live
       ? t(demo.synthetic ? "simulatedInputs" : "referenceInputs")
       : inputs ? t("query") + " #" + inputs.query + " · " + t("steps", inputs.step)
-        + (inputs.mapRev == null ? "" : " · " + t("inputMap") + " rev " + inputs.mapRev) : t("noInputs");
+        + (inputs.mapRev == null ? "" : " · " + t("inputMap") + " rev " + inputs.mapRev)
+        : t(frame.done ? "noQueryAtStep" : "noInputs");
     by("phase").textContent = frame.phase ? t(frame.phase) : "";
     by("phase").hidden = !frame.phase;
     by("collection").hidden = !live || !Number.isInteger(frame.samples);
@@ -933,12 +930,16 @@
         ? t(model.previewTrained ? "trained" : "zeroInit") : "",
     ].filter(Boolean).join(" · ");
     by("history-meta").textContent = inputs ? t("frames", inputs.history.length) : "";
-    by("preview-meta").textContent = inputs?.preview.length ? t("valid", inputs.preview.filter(item => item.valid !== false).length, inputs.preview.length)
-      + " · " + t(inputs.demo ? "sourceDemo" : "source") + " "
-      + (Number.isInteger(inputs.sourceQuery) && inputs.sourceQuery >= 0 ? "#" + inputs.sourceQuery : "—")
-      + (Number.isInteger(inputs.sourceStep) && inputs.sourceStep >= 0 ? " / " + stepText(inputs.sourceStep) : "")
-      + (inputs.demo && inputs.mapRev != null ? " · " + t("inputMap") + " rev " + inputs.mapRev : "")
+    const previewSource = Number.isInteger(inputs?.sourceQuery) && inputs.sourceQuery >= 0
+      ? t(inputs.demo ? "sourceDemo" : "source") + " #" + inputs.sourceQuery
+        + (Number.isInteger(inputs.sourceStep) && inputs.sourceStep >= 0 ? " / " + stepText(inputs.sourceStep) : "")
+      : "";
+    by("preview-meta").textContent = inputs?.preview.length
+      ? [t("valid", inputs.preview.filter(item => item.valid !== false).length, inputs.preview.length),
+        live ? stepText(frame.step) : previewSource,
+        inputs.demo && inputs.mapRev != null ? t("inputMap") + " rev " + inputs.mapRev : ""].filter(Boolean).join(" · ")
       : inputs?.demo && !demo.synthetic ? t("noPreviewReference") : "";
+    by("preview-meta").title = live ? previewSource : "";
     renderFrames("history", inputs?.history ?? null);
     renderFrames("preview", inputs?.preview ?? null);
     renderComparison();
@@ -956,47 +957,31 @@
   }
 
   function advanceLivePlayback() {
-    if (liveIndex >= snapshots.length - 1) {
+    if (pendingLive || performance.now() < advanceAt) return;
+    if (liveIndex >= syncIndices.length - 1) {
       play();
       return;
     }
-    const next = snapshots[liveIndex + 1];
-    const waiting = live.loadMap && [frame, next].map(geometryFor).find(geometry => {
-      if (!geometry) return false;
-      const loaded = geometryCache.get(geometry.key);
-      return !loaded || loaded.mapUnavailable || loaded.deltaUnavailable;
-    });
-    if (waiting) {
-      if (geometryCache.has(waiting.key)) {
-        playbackMapError = waiting;
-        play();
-      } else if (playbackMapWait?.key !== waiting.key) {
-        playbackMapWait = waiting;
-        refreshGeometry();
-        paintMapState();
-      }
-      return;
-    }
-    playbackMapWait = null;
-    chooseLive(liveIndex + 1, true);
+    void chooseLive(liveIndex + 1, true);
   }
 
   function play() {
-    if (live && !snapshots.length) return;
+    if (live && !syncIndices.length) return;
     playing = !playing;
     by("play").textContent = t(playing ? "pause" : "play");
     clearInterval(timer);
     if (!playing) {
-      playbackMapWait = null;
+      if (pendingLive?.pinned) {
+        pendingLive.controller.abort();
+        pendingLive = null;
+      }
       paintMapState();
       return;
     }
     if (live) {
-      if (playbackMapError) {
-        geometryCache.delete(playbackMapError.key);
-        playbackMapError = null;
-      }
-      chooseLive(liveIndex >= snapshots.length - 1 ? 0 : liveIndex, true);
+      advanceAt = 0;
+      const start = liveIndex >= syncIndices.length - 1 ? 0 : Math.max(liveIndex, 0);
+      void chooseLive(start, true);
       timer = setInterval(advanceLivePlayback, 110);
       return;
     }
@@ -1039,103 +1024,111 @@
   }
 
   function drawLiveEvents() {
-    const marks = snapshots.flatMap((entry, at) => entry.event
-      ? [{...entry.event, at, step: entry.step}] : []);
-    drawEvents(marks, snapshots.length - 1, at => chooseLive(at, true));
-  }
-
-  function geometryFor(state) {
-    const map = state?.map;
-    if (!map?.url && !map?.deltaUrl) return null;
-    return {
-      map,
-      key: JSON.stringify([map.url, map.deltaUrl]),
-      step: Number.isInteger(map.step) ? map.step : state.step,
-    };
-  }
-
-  async function loadGeometry(descriptor) {
-    const request = new AbortController();
-    geometryRequest = request;
-    const timeout = setTimeout(() => request.abort(), 8000);
-    const fetchLayer = url => url ? live.loadMap(url, request.signal) : [];
-    const [full, delta] = await Promise.allSettled([
-      fetchLayer(descriptor.map.url), fetchLayer(descriptor.map.deltaUrl),
-    ]);
-    clearTimeout(timeout);
-    if (geometryRequest !== request) return;
-    geometryRequest = null;
-    geometryCache.set(descriptor.key, {
-      ...descriptor,
-      points: full.status === "fulfilled" ? full.value : [],
-      delta: delta.status === "fulfilled" ? delta.value : [],
-      mapUnavailable: full.status === "rejected",
-      deltaUnavailable: delta.status === "rejected",
+    const marks = syncIndices.flatMap((rawIndex, at) => {
+      const previous = syncIndices[at - 1] ?? -1;
+      return snapshots.slice(previous + 1, rawIndex + 1).flatMap(entry => entry.event
+        ? [{...entry.event, at, step: entry.step}] : []);
     });
-    if (geometryCache.size > 12) {
-      const oldest = [...geometryCache.keys()].find(key => key !== requestedGeometry?.key);
-      geometryCache.delete(oldest);
-    }
-    refreshGeometry();
-    paintMapState();
-    schedulePaint();
+    drawEvents(marks, syncIndices.length - 1, at => {
+      if (playing) play();
+      void chooseLive(at, true);
+    });
   }
 
-  function refreshGeometry() {
-    requestedGeometry = geometryFor(frame);
-    const exact = requestedGeometry && geometryCache.get(requestedGeometry.key);
-    const hasPoints = geometry => geometry?.points.length || geometry?.delta.length;
-    displayedGeometry = exact && (!exact.mapUnavailable && !exact.deltaUnavailable || hasPoints(exact))
-      ? exact : null;
-    if (requestedGeometry && !displayedGeometry) {
-      for (const geometry of geometryCache.values()) {
-        if (hasPoints(geometry) && geometry.step <= requestedGeometry.step
-          && (!displayedGeometry || geometry.step > displayedGeometry.step)) {
-          displayedGeometry = geometry;
-        }
-      }
-    }
-    if (geometryRequest || !live.loadMap) return;
-    // Complete one immutable revision at a time. While it loads, use the latest
-    // available revision at or before the selected step and coalesce newer requests.
-    const needed = playbackMapWait ?? requestedGeometry;
-    if (needed && !geometryCache.has(needed.key)) {
-      void loadGeometry(needed);
-    } else if (playing && !playbackMapWait) {
-      const upcoming = snapshots.slice(liveIndex + 1, liveIndex + 9).map(geometryFor)
-        .find(geometry => geometry && !geometryCache.has(geometry.key));
-      if (upcoming) void loadGeometry(upcoming);
+  async function loadGeometry(map, signal) {
+    if (!map?.url && !map?.deltaUrl) return null;
+    const key = JSON.stringify([map.url, map.deltaUrl]);
+    if (geometryCache.has(key)) return geometryCache.get(key);
+    const fetchLayer = url => url ? live.loadMap(url, signal) : [];
+    const [points, delta] = await Promise.all([fetchLayer(map.url), fetchLayer(map.deltaUrl)]);
+    signal.throwIfAborted();
+    const geometry = {points, delta};
+    geometryCache.set(key, geometry);
+    if (geometryCache.size > 12) geometryCache.delete(geometryCache.keys().next().value);
+    return geometry;
+  }
+
+  async function decodeImage(url, signal) {
+    if (imageCache.has(url)) return;
+    const image = new Image();
+    const abort = () => image.removeAttribute("src");
+    signal.addEventListener("abort", abort, {once: true});
+    try {
+      image.src = url;
+      await image.decode();
+      signal.throwIfAborted();
+      imageCache.set(url, image);
+      if (imageCache.size > 256) imageCache.delete(imageCache.keys().next().value);
+    } finally {
+      signal.removeEventListener("abort", abort);
     }
   }
 
-  function chooseLive(index, pinned = false) {
-    if (!snapshots.length) return;
-    const nextIndex = Math.max(0, Math.min(index, snapshots.length - 1));
-    if (nextIndex !== liveIndex) playbackMapError = null;
-    liveIndex = nextIndex;
-    by("latest").hidden = !pinned;
-    range.max = snapshots.length - 1;
-    range.value = liveIndex;
-    by("play").disabled = snapshots.length < 2;
-    const state = snapshots[liveIndex];
-    const lastEvent = snapshots.slice(0, liveIndex + 1).findLast(entry => entry.event);
-    if (!state.paths.executed.length) {
-      const stride = Math.max(1, Math.floor((liveIndex + 1) / 1400));
-      const executed = [];
-      for (let i = 0; i <= liveIndex; i += stride) {
+  function commitLive(index, state, geometry) {
+    const rawIndex = syncIndices[index];
+    liveIndex = index;
+    displayedGeometry = geometry;
+    range.value = index;
+    const executed = state.paths.executed.slice();
+    if (!executed.length) {
+      const stride = Math.max(1, Math.floor((rawIndex + 1) / 1400));
+      for (let i = 0; i <= rawIndex; i += stride) {
         const pose = snapshots[i].ego;
         if (pose) executed.push([pose[0], pose[1], .12]);
       }
-      if (liveIndex % stride && state.ego) executed.push([state.ego[0], state.ego[1], .12]);
-      frame = {...state, paths: {...state.paths, executed}};
-    } else {
-      frame = {...state};
+      if (rawIndex % stride && state.ego) executed.push([state.ego[0], state.ego[1], .12]);
     }
-    frame.event = lastEvent ? {...lastEvent.event, step: lastEvent.step} : null;
+    const lastEvent = snapshots.slice(0, rawIndex + 1).findLast(entry => entry.event);
+    frame = {...state, paths: {...state.paths, executed},
+      event: lastEvent ? {...lastEvent.event, step: lastEvent.step} : null};
     selectedCamera = selectedSlot == null ? null : activePreview()?.pos ?? null;
-    refreshGeometry();
-    drawLiveEvents();
+    const next = snapshots[syncIndices[index + 1]];
+    advanceAt = performance.now() + 110 * Math.max(1, (next?.step ?? frame.step) - frame.step);
     paintState();
+  }
+
+  async function chooseLive(index, pinned = false) {
+    if (!syncIndices.length) return;
+    by("latest").hidden = !pinned;
+    range.value = Math.max(liveIndex, 0);
+    if (pendingLive?.index === index && pendingLive.pinned === pinned) return;
+    pendingLive?.controller.abort();
+    pendingLive = null;
+    liveLoadError = false;
+    if (index === liveIndex) {
+      paintMapState();
+      return;
+    }
+    const raw = snapshots[syncIndices[index]];
+    const state = raw.input?.step === raw.step ? raw : {...raw, input: null};
+    const {history = [], preview = []} = state.input ?? {};
+    const images = [state.observation, ...history, ...preview, ...preview.map(item => item.observed)];
+    const urls = new Set(images.filter(item => item?.url && item.valid !== false).map(item => item.url));
+    const controller = new AbortController();
+    const job = {index, pinned, controller};
+    pendingLive = job;
+    paintMapState();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    try {
+      const [geometry] = await Promise.all([
+        loadGeometry(state.map, controller.signal),
+        ...Array.from(urls, url => decodeImage(url, controller.signal)),
+      ]);
+      if (pendingLive !== job) return;
+      pendingLive = null;
+      commitLive(index, state, geometry);
+      if (!pinned && index < syncIndices.length - 1) void chooseLive(syncIndices.length - 1);
+    } catch {
+      controller.abort();
+      if (pendingLive !== job) return;
+      pendingLive = null;
+      liveLoadError = true;
+      by("latest").hidden = false;
+      if (playing) play();
+      paintMapState();
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   function subscribe(episode) {
@@ -1143,19 +1136,21 @@
     const generation = ++subscription;
     source?.close();
     if (nextRender) cancelAnimationFrame(nextRender);
-    geometryRequest?.abort();
-    geometryRequest = null;
+    pendingLive?.controller.abort();
+    pendingLive = null;
+    liveLoadError = false;
     geometryCache.clear();
+    imageCache.clear();
     displayedGeometry = null;
-    requestedGeometry = null;
-    playbackMapWait = null;
-    playbackMapError = null;
     selection = episode;
     snapshots = [];
+    syncIndices = [];
+    liveIndex = -1;
     selectedSlot = null;
     frame = null;
     range.max = 0;
     range.value = 0;
+    range.removeAttribute("aria-valuetext");
     by("play").disabled = true;
     range.step = 1;
     timeline.replaceChildren();
@@ -1167,13 +1162,16 @@
     source = live.subscribe(episode, state => {
       if (subscription !== generation || state.episode !== episode || !Number.isInteger(state.seq)
         || state.seq <= (snapshots.at(-1)?.seq ?? -1)) return;
-      snapshots.push(state);
+      const rawIndex = snapshots.push(state) - 1;
+      if (state.input && state.input.step !== state.step && !state.done) return;
+      syncIndices.push(rawIndex);
       if (nextRender) cancelAnimationFrame(nextRender);
       nextRender = requestAnimationFrame(() => {
         nextRender = null;
-        const pinned = !by("latest").hidden;
-        const position = pinned ? snapshots.findIndex(item => item.seq === frame?.seq) : snapshots.length - 1;
-        chooseLive(Math.max(0, position), pinned);
+        range.max = syncIndices.length - 1;
+        by("play").disabled = syncIndices.length < 2;
+        drawLiveEvents();
+        if (by("latest").hidden && !pendingLive) void chooseLive(syncIndices.length - 1);
       });
     }, (label, state, ...args) => {
       if (subscription === generation) status(label, state, ...args);
@@ -1215,7 +1213,7 @@
   by("play").addEventListener("click", play);
   by("latest").addEventListener("click", () => {
     if (playing) play();
-    chooseLive(snapshots.length - 1);
+    void chooseLive(syncIndices.length - 1);
   });
   range.addEventListener("input", () => {
     if (live) {
