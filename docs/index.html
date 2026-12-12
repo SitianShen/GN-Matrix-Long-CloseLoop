@@ -1,0 +1,1299 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="A bilingual console for exploring closed-loop navigation, with point-cloud updates, trajectories, and paired camera inputs."><title>GN-Matrix · Closed-loop Console</title><style>html{color-scheme:light dark;background:light-dark(#dfe6ef,#090e18)}body{margin:18px auto;padding:0 11px;max-width:1320px}</style><script defer src="./live.js"></script><link rel="icon" type="image/png" sizes="64x64" href="./favicon.png"><script id="gn-recording" type="application/json">{"episode": "0463_840754__11785__zero-preview", "label": "0463_840754/11785 · Stage-III + zero Preview", "route": "branch_backtrack"}</script></head><body><main><section id="gn-loop-viewer" aria-label="闭环采集台" data-a11y="title">
+  <header class="app-bar">
+    <div class="identity"><span class="mark" aria-hidden="true">◈</span><div><h1 data-copy="title">闭环采集台</h1><p id="gn-dataset">GN-Matrix-Long-3000</p></div></div>
+    <div class="session-controls">
+      <label class="sr" for="gn-sequence" data-copy="sequence">数据序列</label><select id="gn-sequence"></select>
+      <select id="gn-language" aria-label="界面语言" data-a11y="language"><option value="zh">中文</option><option value="en">English</option></select>
+      <span class="status" id="gn-mode" role="status"><i></i><span>参考回放</span></span>
+    </div>
+  </header>
+  <div class="prompt-bar">
+    <span class="overline" data-copy="promptTitle">文本指令</span>
+    <p id="gn-prompt" dir="auto">等待序列</p>
+    <button id="gn-expand" class="quiet" type="button" aria-controls="gn-prompt" aria-expanded="false">展开</button>
+  </div>
+  <div class="maps">
+    <section class="panel" aria-labelledby="gn-world-title">
+      <div class="panel-head">
+        <div><h2 id="gn-world-title" data-copy="mapTitle">第三视角地图</h2><span id="gn-map-meta" class="sub">等待地图</span></div>
+        <div class="view-actions"><button id="gn-follow" class="quiet" data-copy="follow" type="button" aria-pressed="false">跟随 Ego</button><button id="gn-view" class="quiet" data-copy="reset" type="button">复位视角</button></div>
+      </div>
+      <div class="scene">
+        <canvas id="gn-world" role="img" aria-label="可旋转的第三视角三维点云地图" data-a11y="mapAria"></canvas>
+        <span class="view-note"><i id="gn-delta-key" hidden data-copy="delta">新增</i><span data-copy="orbit">拖动旋转 · 滚轮缩放</span></span>
+        <span class="xyz" aria-hidden="true"><b>Z</b><b>Y</b><b>X</b></span>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="gn-plan-title">
+      <div class="panel-head"><div><h2 id="gn-plan-title" data-copy="planTitle">俯视轨迹</h2><span id="gn-plan-meta" class="sub">等待轨迹</span></div></div>
+      <div class="scene">
+        <canvas id="gn-bev" role="img" aria-label="俯视 Ego、Preview 和 A* Teacher 轨迹" data-a11y="bevAria"></canvas>
+        <div class="legend" aria-label="显示轨迹图层" data-a11y="layers">
+          <button class="layer ego" type="button" data-layer="executed" aria-pressed="true"><i></i>Ego</button>
+          <button class="layer preview" type="button" data-layer="preview" aria-pressed="true"><i></i>Preview</button>
+          <button class="layer teacher" type="button" data-layer="teacher" aria-pressed="true"><i></i>A* Teacher</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="transport" aria-label="采集时间轴" data-a11y="timeline">
+    <button class="play" id="gn-play" type="button">播放</button>
+    <label class="sr" for="gn-time" data-copy="timeInput">查看环境步</label>
+    <div class="timeline">
+      <input type="range" min="0" max="0" value="0" id="gn-time">
+      <div class="events" id="gn-events" aria-label="时间轴事件" data-a11y="timelineEvents"></div>
+    </div>
+    <output id="gn-step" for="gn-time">等待事件</output>
+    <button id="gn-latest" class="quiet" data-copy="latest" type="button" hidden>回到实时</button>
+  </section>
+
+  <section class="event-detail" aria-label="采集事件详情" data-a11y="eventDetails">
+    <div><span class="overline" data-copy="eventTitle">采集事件</span><strong id="gn-event-name"></strong></div>
+    <p id="gn-event-detail" aria-live="polite"></p>
+  </section>
+
+  <section class="comparison panel" aria-labelledby="gn-compare-title">
+    <div class="panel-head">
+      <div><h2 id="gn-compare-title" data-copy="compareTitle">Ego 观测与 Preview 对照</h2><span id="gn-compare-meta" class="sub"></span></div>
+      <span class="sub" data-copy="compareHelp">点击下方预览帧切换候选位姿</span>
+    </div>
+    <div id="gn-compare-grid" class="compare-grid"></div>
+  </section>
+
+  <section class="film panel" aria-labelledby="gn-dit-title">
+    <div class="panel-head">
+      <div><h2 id="gn-dit-title" data-copy="inputs">DiT 输入帧</h2><span id="gn-input-meta" class="sub"></span></div>
+      <div class="policy-info"><span id="gn-policy" class="sub" hidden></span><span id="gn-collection" class="sub" hidden></span><span id="gn-phase" class="phase"></span></div>
+    </div>
+    <div class="film-grid">
+      <section class="film-row" aria-labelledby="gn-hist-title">
+        <div class="film-head"><h3 id="gn-hist-title"><i class="dot history-dot"></i><span data-copy="history">历史帧</span></h3><span id="gn-history-meta" class="sub"></span></div>
+        <div class="frames" id="gn-history"></div>
+      </section>
+      <section class="film-row" aria-labelledby="gn-prev-title">
+        <div class="film-head"><h3 id="gn-prev-title"><i class="dot preview-dot"></i><span data-copy="preview">预览帧</span></h3><span id="gn-preview-meta" class="sub"></span></div>
+        <div class="frames" id="gn-preview"></div>
+      </section>
+    </div>
+  </section>
+  <dialog id="gn-frame">
+    <div class="frame-dialog">
+      <div class="dialog-head"><strong id="gn-frame-title"></strong><form method="dialog"><button class="quiet" type="submit" data-copy="close">关闭</button></form></div>
+      <img id="gn-frame-image" alt="">
+      <p id="gn-frame-info"></p>
+    </div>
+  </dialog>
+  <script id="gn-demo-data" type="application/json">null</script>
+</section>
+<style>
+#gn-loop-viewer {
+  color-scheme: light dark;
+  --panel: light-dark(#ffffff, #151e2d);
+  --background: light-dark(#eef2f7, #0e1522);
+  --ink: light-dark(#152437, #eff4fc);
+  --secondary: light-dark(#54657e, #a9b7ce);
+  --edge: light-dark(#cdd7e5, #303d53);
+  --button: light-dark(#e8edf6, #26344a);
+  --green: #61ddc2;
+  --orange: #ffc46d;
+  --purple: #c7b0ff;
+  color: var(--ink); background: var(--background);
+  font: 14px/1.4 "Inter", "PingFang SC", "Microsoft YaHei", sans-serif;
+  border: 1px solid var(--edge); border-radius: 13px; width: 100%; overflow: hidden;
+}
+#gn-loop-viewer *, #gn-loop-viewer *::before, #gn-loop-viewer *::after { box-sizing: border-box; }
+#gn-loop-viewer [hidden] { display: none !important; }
+#gn-loop-viewer h1, #gn-loop-viewer h2, #gn-loop-viewer h3, #gn-loop-viewer p { margin: 0; }
+#gn-loop-viewer h1 { font-size: 19px; letter-spacing: .035em; }
+#gn-loop-viewer h2 { font-size: 14px; }
+#gn-loop-viewer h3 { font-size: 12px; font-weight: 650; }
+#gn-loop-viewer button, #gn-loop-viewer select { color: inherit; font: inherit; }
+#gn-loop-viewer button, #gn-loop-viewer select { min-height: 32px; }
+#gn-loop-viewer :focus-visible { outline: 2px solid #469aec; outline-offset: 2px; }
+#gn-loop-viewer .app-bar, #gn-loop-viewer .identity, #gn-loop-viewer .session-controls,
+#gn-loop-viewer .prompt-bar, #gn-loop-viewer .panel-head, #gn-loop-viewer .view-actions,
+#gn-loop-viewer .film-head, #gn-loop-viewer .transport, #gn-loop-viewer .dialog-head {
+  display: flex; align-items: center; gap: 10px;
+}
+#gn-loop-viewer .app-bar { padding: 14px 17px; justify-content: space-between; flex-wrap: wrap; }
+#gn-loop-viewer .identity p { color: var(--secondary); font-size: 11px; letter-spacing: .065em; }
+#gn-loop-viewer .mark {
+  display: grid; place-items: center; width: 35px; height: 36px; font-size: 24px;
+  color: #12372f; background: #8be1cf; border-radius: 9px;
+}
+#gn-loop-viewer .session-controls { flex-wrap: wrap; min-width: 0; }
+#gn-loop-viewer select {
+  max-width: 100%; border: 1px solid var(--edge); border-radius: 6px;
+  background: var(--panel); padding: 4px 7px;
+}
+#gn-loop-viewer .status {
+  align-items: center; display: inline-flex; gap: 6px; white-space: nowrap;
+  padding: 4px 8px; color: light-dark(#1c594d, #b8f2df);
+  background: light-dark(#dcefe8, #173934); border-radius: 5px; font-size: 11px; font-weight: 600;
+}
+#gn-loop-viewer .status[data-state="stale"], #gn-loop-viewer .status[data-state="waiting"] {
+  color: light-dark(#73450a, #ffd996); background: light-dark(#fff1d5, #49331b);
+}
+#gn-loop-viewer .status i, #gn-loop-viewer .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; flex: 0 0 auto; }
+#gn-loop-viewer .prompt-bar {
+  margin: 0 12px 10px; padding: 7px 9px; min-height: 48px;
+  background: var(--panel); border: 1px solid var(--edge); border-radius: 7px;
+}
+#gn-loop-viewer .overline { color: var(--secondary); font-size: 10px; white-space: nowrap; font-weight: 700; letter-spacing: .09em; }
+#gn-loop-viewer .prompt-bar p { flex: 1; min-width: 0; font-size: 12px; overflow-wrap: anywhere; }
+#gn-loop-viewer .prompt-bar p.compact { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#gn-loop-viewer .quiet, #gn-loop-viewer .play {
+  background: var(--button); border: 1px solid var(--edge); border-radius: 5px;
+  padding: 3px 8px; white-space: nowrap; font-size: 11px;
+}
+#gn-loop-viewer .quiet[aria-pressed="true"], #gn-loop-viewer .play { background: #a0eadc; border-color: #a0eadc; color: #14392f; }
+#gn-loop-viewer .maps { margin: 0 12px; display: grid; grid-template-columns: minmax(0, 1.54fr) minmax(0, 1fr); gap: 9px; }
+#gn-loop-viewer .panel { min-width: 0; border-radius: 8px; background: var(--panel); border: 1px solid var(--edge); overflow: hidden; }
+#gn-loop-viewer .panel-head { min-height: 53px; justify-content: space-between; padding: 7px 10px; flex-wrap: wrap; row-gap: 6px; }
+#gn-loop-viewer .sub { color: var(--secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+#gn-loop-viewer .view-actions { gap: 5px; }
+#gn-loop-viewer .scene { position: relative; background: #0a111c; height: clamp(270px, 34vw, 370px); }
+#gn-loop-viewer canvas { display: block; width: 100%; height: 100%; }
+#gn-loop-viewer #gn-world { touch-action: pan-y; cursor: grab; }
+#gn-loop-viewer #gn-world:active { cursor: grabbing; }
+#gn-loop-viewer .view-note {
+  position: absolute; bottom: 10px; left: 10px; color: #cad6e9;
+  font-size: 10px; background: #101a28db; border-radius: 5px; padding: 3px 6px; pointer-events: none;
+}
+#gn-loop-viewer .view-note i { color: #94fce6; font-style: normal; margin-right: 6px; }
+#gn-loop-viewer .view-note i::before { content: "● "; }
+#gn-loop-viewer .xyz { position: absolute; right: 11px; bottom: 12px; display: flex; gap: 5px; font: 11px ui-monospace, monospace; }
+#gn-loop-viewer .xyz b:nth-child(1) { color: #8dbdff; }
+#gn-loop-viewer .xyz b:nth-child(2) { color: var(--green); }
+#gn-loop-viewer .xyz b:nth-child(3) { color: #ff9a97; }
+#gn-loop-viewer .legend { position: absolute; left: 8px; right: 8px; bottom: 9px; display: flex; flex-wrap: wrap; gap: 5px; }
+#gn-loop-viewer .layer {
+  color: #e9eef8; background: #142032ed; border: 1px solid #40516b; border-radius: 4px;
+  font-size: 10px; min-height: 27px; display: flex; align-items: center; gap: 5px; padding: 3px 6px;
+}
+#gn-loop-viewer .layer[aria-pressed="false"] { opacity: .55; }
+#gn-loop-viewer .layer i { width: 14px; border-top: 2px solid var(--green); }
+#gn-loop-viewer .layer.preview i { border-top: 2px dashed var(--orange); }
+#gn-loop-viewer .layer.teacher i { border-top: 2px dotted var(--purple); }
+#gn-loop-viewer .transport { min-height: 51px; padding: 6px 12px; gap: 8px; }
+#gn-loop-viewer .timeline { display: grid; gap: 1px; flex: 1; min-width: 0; }
+#gn-loop-viewer .timeline input { width: 100%; margin: 0; height: 16px; accent-color: light-dark(#247767, #88dac8); }
+#gn-loop-viewer .events { position: relative; min-height: 13px; margin: 0 7px; }
+#gn-loop-viewer .event {
+  position: absolute; top: 0; width: 12px; min-height: 12px; height: 12px;
+  padding: 1px; transform: translateX(-50%); border: 0; background: transparent;
+  color: light-dark(#6e4fa1, #d1bcff); font-size: 9px; line-height: 10px;
+}
+#gn-loop-viewer .event[data-kind="error"] { color: light-dark(#a73d28, #ffaaa3); }
+#gn-loop-viewer output { white-space: nowrap; font-size: 11px; color: var(--secondary); font-variant-numeric: tabular-nums; }
+#gn-loop-viewer .film { margin: 0 12px 12px; }
+#gn-loop-viewer .phase {
+  background: var(--button); border-radius: 4px; color: var(--ink); padding: 3px 6px;
+  font-size: 11px; overflow-wrap: anywhere;
+}
+#gn-loop-viewer .film-grid { display: grid; gap: 8px; padding: 0 9px 10px; }
+#gn-loop-viewer .film-row { min-width: 0; }
+#gn-loop-viewer .film-head { min-height: 24px; justify-content: space-between; flex-wrap: wrap; gap: 3px 8px; }
+#gn-loop-viewer .dot { margin-right: 5px; }
+#gn-loop-viewer .history-dot { color: light-dark(#237867, var(--green)); }
+#gn-loop-viewer .preview-dot { color: light-dark(#8d550c, var(--orange)); }
+#gn-loop-viewer .frames {
+  display: grid; grid-auto-columns: minmax(64px, 1fr); grid-auto-flow: column;
+  grid-template-columns: repeat(8, minmax(64px, 1fr)); gap: 5px; overflow-x: auto; padding: 2px;
+  scrollbar-color: var(--edge) transparent; scrollbar-width: thin;
+}
+#gn-loop-viewer .frame-tile {
+  display: block; width: 100%; min-width: 0; padding: 0; position: relative;
+  border: 1px solid #34445b; border-radius: 5px; overflow: hidden;
+  background: #152132; color: #e8effc; text-align: left;
+}
+#gn-loop-viewer .frame-tile.primary { border-color: var(--green); }
+#gn-loop-viewer .frame-tile[aria-pressed="true"] { border-color: var(--orange); outline: 1px solid var(--orange); }
+#gn-loop-viewer .frame-tile img, #gn-loop-viewer .missing { display: block; width: 100%; aspect-ratio: 1.62; object-fit: cover; }
+#gn-loop-viewer .frame-tile.proxy img { filter: saturate(.58) contrast(.93); }
+#gn-loop-viewer .missing { background: repeating-linear-gradient(-45deg,#152132,#152132 6px,#1d2c43 6px,#1d2c43 8px); }
+#gn-loop-viewer .frame-label { display: block; padding: 2px 4px; min-height: 19px; font: 10px/15px ui-monospace, monospace; overflow-wrap: anywhere; }
+#gn-loop-viewer .empty { grid-column: 1/-1; color: var(--secondary); font-size: 12px; padding: 10px 3px; }
+#gn-loop-viewer dialog {
+  border: 1px solid var(--edge); border-radius: 9px; background: var(--panel);
+  color: var(--ink); padding: 0; max-width: min(88%, 520px);
+}
+#gn-loop-viewer dialog::backdrop { background: #040912c4; }
+#gn-loop-viewer .frame-dialog { padding: 10px; }
+#gn-loop-viewer .dialog-head { justify-content: space-between; margin-bottom: 6px; }
+#gn-loop-viewer .frame-dialog img { display: block; width: min(450px, 72vw); height: auto; max-height: 54vh; object-fit: contain; }
+#gn-loop-viewer .frame-dialog p { margin-top: 7px; overflow-wrap: anywhere; }
+#gn-loop-viewer .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 620px) {
+  #gn-loop-viewer .maps { grid-template-columns: minmax(0, 1fr); }
+  #gn-loop-viewer .app-bar, #gn-loop-viewer .transport { padding-left: 9px; padding-right: 9px; }
+  #gn-loop-viewer .maps, #gn-loop-viewer .film, #gn-loop-viewer .prompt-bar { margin-left: 8px; margin-right: 8px; }
+  #gn-loop-viewer .prompt-bar { flex-wrap: wrap; align-items: start; }
+  #gn-loop-viewer .prompt-bar p { order: 1; flex-basis: 100%; }
+}
+@media (pointer: coarse) {
+  #gn-loop-viewer select, #gn-loop-viewer button:not(.event) { min-height: 44px; }
+  #gn-loop-viewer .timeline input { height: 31px; }
+}
+
+#gn-loop-viewer .event-detail {
+  display: flex; gap: 6px 18px; align-items: baseline; flex-wrap: wrap;
+  padding: 8px 11px; margin: 0 12px 9px; border-left: 2px solid light-dark(#7458a0, #bb9df5);
+  background: var(--panel); border-radius: 4px; min-height: 39px;
+}
+#gn-loop-viewer .event-detail strong { font-size: 12px; margin-inline-start: 9px; }
+#gn-loop-viewer .event-detail p { color: var(--secondary); font-size: 12px; overflow-wrap: anywhere; }
+#gn-loop-viewer .comparison { margin: 0 12px 9px; }
+#gn-loop-viewer .compare-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 9px 9px; }
+#gn-loop-viewer .compare-item { background: #111e2e; border: 1px solid #344762; border-radius: 5px; overflow: hidden; color: #ebf1fb; }
+#gn-loop-viewer .compare-item[data-role="candidate"] { border-color: #b68348; }
+#gn-loop-viewer .compare-image { display: block; position: relative; height: auto; aspect-ratio: 2.35; overflow: hidden; }
+#gn-loop-viewer .compare-image img, #gn-loop-viewer .compare-image .missing { width: 100%; height: 100%; object-fit: cover; }
+#gn-loop-viewer .compare-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 5px; text-align: center; font-size: 12px; }
+#gn-loop-viewer .compare-item figcaption {
+  display: flex; flex-wrap: wrap; justify-content: space-between; padding: 4px 6px; gap: 2px 6px;
+  min-height: 29px; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+#gn-loop-viewer .compare-item figcaption span { color: #c3d3eb; }
+#gn-loop-viewer .compare-item figure { margin: 0; }
+#gn-loop-viewer .compare-item button { display: block; padding: 0; border: 0; width: 100%; height: 100%; background: none; color: inherit; }
+#gn-loop-viewer .policy-info { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 620px) {
+  #gn-loop-viewer .event-detail, #gn-loop-viewer .comparison { margin-inline: 8px; }
+  #gn-loop-viewer .compare-image { aspect-ratio: 1.35; }
+}
+</style>
+<script>
+(() => {
+  const COPY = {
+  zh: {
+    title: "闭环采集台", language: "界面语言", sequence: "数据序列", promptTitle: "文本指令",
+    expand: "展开", collapse: "收起", mapTitle: "第三视角地图", planTitle: "俯视轨迹",
+    follow: "跟随 Ego", reset: "复位视角", orbit: "拖动旋转 · 滚轮缩放",
+    mapAria: "可旋转的第三视角三维点云地图", bevAria: "俯视 Ego、Preview 和 A* Teacher 轨迹",
+    layers: "显示轨迹图层", timeline: "采集时间轴", timeInput: "查看环境步",
+    timelineEvents: "时间轴事件", play: "播放", pause: "暂停", latest: "回到实时",
+    inputs: "DiT 输入帧", history: "历史帧", preview: "预览帧", close: "关闭",
+    compareTitle: "Ego 观测与 Preview 对照", compareHelp: "点击下方预览帧切换候选位姿",
+    egoNow: "当前 Ego RGB", egoRecent: "最近 Ego RGB", candidate: "Preview 渲染", arrival: "到达后观测",
+    noObs: "等待观测", noCandidate: "等待有效预览", noPlan: "等待首个候选计划", noCandidatePose: "候选计划已用完", noMatch: "等待同位姿观测",
+    noMatchReference: "参考回放无候选配对记录", invalid: "无效", noPreviewReference: "参考回放未记录在线 Preview", coverage: "覆盖率", coverageMin: "阈值",
+    missing: "缺图", current: "当前", recent: "最近", inspectFrame: "查看帧",
+    capturedFrame: "采集输入帧", noInputs: "等待本次 DiT 查询的输入", noEvents: "等待序列事件",
+    noMap: "等待地图", loadingMap: "正在更新点云", waitingPlaybackMap: "等待地图后继续播放", playbackMapError: "地图加载失败，播放已暂停", noCoordinates: "等待地图与坐标", noMapAsset: "地图资源缺失",
+    missingDelta: "增量未加载", delta: "新增", mapAge: age => "滞后 " + age + " 步",
+    step: "步", steps: count => "环境步 " + count, frames: n => n + " 帧", query: "查询",
+    valid: (n, all) => n + "/" + all + " 有效", source: "来源查询",
+    sourceDemo: "示意来源", inputMap: "输入地图", waiting: "等待采集", waitingEvents: "等待采集事件",
+    connecting: "连接中断 · 重连中", reconnect: "连接已恢复", done: "采集已结束",
+    online: "实时采集", invalidEvent: "事件解析失败", listError: "列表连接中断",
+    stale: seconds => "等待更新 · " + seconds + "s", reference: "参考回放", simulation: "合成回放",
+    replayEnd: "回放结束", phaseDemo: "采集阶段示意",
+    referenceRgb: "参考回放 RGB",
+    simulatedRgb: "合成 RGB", simulatedMap: "合成 RGB-D 在线融合",
+    referenceMap: "InteriorGS 原始参考点云", planDemo: "规划线示意",
+    egoExecuted: "Ego 已执行", referenceInputs: "参考回放 RGB · 未记录模型实际输入",
+    simulatedInputs: "合成观测与在线地图渲染 · 未运行 DiT", inputFrame: "输入帧",
+    eventTitle: "采集事件", noEventDetails: "暂无采集事件", latestEvent: "最近事件",
+    checkpoints: "检查点", savedSamples: "已落盘", stageTime: "阶段耗时", reason: "原因",
+    start: "起点", goal: "目标", eventDetails: "采集事件详情",
+    policy: "策略执行", teacher_recovery: "A* 恢复", collectionComplete: "全路线完成",
+    teacherRecovery: "A* 恢复", collectingPolicy: "闭环采集", event_recovery: "A* 恢复",
+    event_revisit: "重访", event_replan: "重规划", event_astar_failed: "A* 失败",
+    event_saved: "样本落盘", event_finished: "终止", event_error: "错误",
+    example_replan: "从当前位姿生成下一组候选", example_astar_failed: "当前网格没有到下一检查点的可通行路径",
+    example_saved: "保存 RGB、位姿和候选有效标记", example_finished: "到达序列终点",
+    example_revisit: "回到此前经过的检查点", event_reference: "参考回放记录",
+    alternate_loop: "环路重访", branch_backtrack: "支路折返", multiple_revisits: "多次重访",
+    model: "模型", previewTokens: "Preview tokens", trained: "适配分支已训练",
+    zeroInit: "适配分支零初始化", tokenOff: "关闭", tokenOn: "启用",
+  },
+  en: {
+    title: "Closed-loop Console", language: "Interface language", sequence: "Sequence", promptTitle: "TEXT PROMPT",
+    expand: "Expand", collapse: "Collapse", mapTitle: "Third-person map", planTitle: "Top-down trajectories",
+    follow: "Follow Ego", reset: "Reset view", orbit: "Drag to orbit · Scroll to zoom",
+    mapAria: "Orbitable third-person 3D point cloud", bevAria: "Top-down view of Ego, Preview, and A* Teacher paths",
+    layers: "Toggle trajectory layers", timeline: "Collection timeline", timeInput: "Inspect environment step",
+    timelineEvents: "Timeline events", play: "Play", pause: "Pause", latest: "Go live",
+    inputs: "DiT inputs", history: "Historical frames", preview: "Preview frames", close: "Close",
+    compareTitle: "Ego and Preview comparison", compareHelp: "Select a preview frame below to inspect its viewpoint",
+    egoNow: "Current Ego RGB", egoRecent: "Most recent Ego RGB", candidate: "Preview render", arrival: "Observed on arrival",
+    noObs: "Awaiting observation", noCandidate: "Awaiting a valid preview", noPlan: "Awaiting the first plan", noCandidatePose: "No candidate pose remains", noMatch: "Awaiting a pose match",
+    noMatchReference: "No candidate pairing in the reference replay", invalid: "Invalid",
+    noPreviewReference: "Online previews were not recorded in this replay", coverage: "Coverage", coverageMin: "Minimum", missing: "Missing", current: "Current",
+    recent: "Most recent", inspectFrame: "Inspect frame", capturedFrame: "Capture input frame",
+    noInputs: "Awaiting DiT query inputs", noEvents: "Awaiting sequence events",
+    noMap: "Awaiting map", loadingMap: "Loading point cloud", waitingPlaybackMap: "Waiting for map to resume playback", playbackMapError: "Map failed to load. Playback paused.", noCoordinates: "Awaiting map and coordinates", noMapAsset: "Map asset missing",
+    missingDelta: "Map delta unavailable", delta: "New points", mapAge: age => age + " steps behind",
+    step: "Step", steps: count => "Env step " + count, frames: n => n + " frames", query: "Query",
+    valid: (n, all) => n + "/" + all + " valid", source: "Source query",
+    sourceDemo: "Illustrative source", inputMap: "Input map", waiting: "Awaiting collector", waitingEvents: "Awaiting events",
+    connecting: "Disconnected · reconnecting", reconnect: "Reconnected", done: "Collection complete",
+    online: "Live collection", invalidEvent: "Invalid telemetry event", listError: "Sequence list disconnected",
+    stale: seconds => "Waiting for updates · " + seconds + "s", reference: "Reference replay", simulation: "Synthetic replay",
+    replayEnd: "Replay finished", phaseDemo: "Illustrative phase",
+    referenceRgb: "Reference replay RGB",
+    simulatedRgb: "Synthetic RGB", simulatedMap: "Causal synthetic RGB-D fusion",
+    referenceMap: "InteriorGS reference cloud", planDemo: "Illustrative plans",
+    egoExecuted: "Ego executed", referenceInputs: "Reference RGB · model inputs were not recorded",
+    simulatedInputs: "Synthetic observations and maintained-map renders · no DiT inference", inputFrame: "Input frame",
+    eventTitle: "Collection events", noEventDetails: "No event at this step", latestEvent: "Latest event",
+    checkpoints: "Checkpoints", savedSamples: "Samples saved", stageTime: "Stage time", reason: "Reason",
+    start: "Start", goal: "Goal", eventDetails: "Collection event details",
+    policy: "Policy action", teacher_recovery: "A* recovery", collectionComplete: "Route complete",
+    teacherRecovery: "A* recovery", collectingPolicy: "Collecting", event_recovery: "A* recovery",
+    event_revisit: "Revisit", event_replan: "Replan", event_astar_failed: "A* failure",
+    event_saved: "Sample saved", event_finished: "Terminated", event_error: "Error",
+    example_replan: "Build candidate views from the current pose",
+    example_astar_failed: "No traversable grid path to the next checkpoint",
+    example_saved: "Persist RGB, pose, and the preview validity mask", example_finished: "Reached the end of the sequence",
+    example_revisit: "Returned to a checkpoint visited earlier", event_reference: "Reference replay record",
+    alternate_loop: "Loop revisit", branch_backtrack: "Branch backtrack", multiple_revisits: "Multiple revisits",
+    model: "Model", previewTokens: "Preview tokens", trained: "adapter trained",
+    zeroInit: "zero-initialized adapter", tokenOff: "off", tokenOn: "on",
+  },
+};
+
+  const root = document.getElementById("gn-loop-viewer");
+  const by = (name) => root.querySelector("#gn-" + name);
+  const palette = {executed: "#61ddc2", preview: "#ffc46d", teacher: "#c7b0ff"};
+  const lineDash = {executed: [], preview: [7, 5], teacher: [2, 5]};
+  let language = "zh";
+  try {
+    const requested = new URLSearchParams(location.search).get("lang");
+    language = requested || localStorage.getItem("gn-loop-language") || "zh";
+  } catch {}
+  if (!Object.hasOwn(COPY, language)) language = "zh";
+  const t = (key, ...args) => {
+    const value = Object.hasOwn(COPY[language], key) ? COPY[language][key] : key;
+    return typeof value === "function" ? value(...args) : value;
+  };
+  const number = (value) => new Intl.NumberFormat(language, {maximumFractionDigits: 2}).format(value);
+  const stepText = (value) => t("step") + " " + value;
+  const percent = value => number(value * 100) + "%";
+  const describe = item => [
+    Number.isFinite(item?.coverage) ? t("coverage") + " " + percent(item.coverage) : "",
+    Number.isFinite(item?.coverage) && Number.isFinite(frame?.input?.minCoverage)
+      ? t("coverageMin") + " " + percent(frame.input.minCoverage) : "",
+    item?.detailKey ? t(item.detailKey) : item?.detail,
+  ].filter(Boolean).join(" · ");
+  const eventTypes = new Set(["revisit", "replan", "astar_failed", "saved", "finished", "error", "recovery"]);
+  let mode = ["reference", "online"], modeArgs = [];
+  let selectedSlot = null;
+  let replayEvents = [];
+  const layers = {executed: true, preview: true, teacher: true};
+  const demo = JSON.parse(by("demo-data").textContent);
+  const range = by("time");
+  const canvas = by("world");
+  const timeline = by("events");
+  const dialog = by("frame");
+  const routes = demo?.routes ?? [];
+  let route = null, demoStep = 0, frame = null;
+  let selectedCamera = null, playing = false, timer;
+  let angle = -.32, tilt = .73, zoom = 1, following = false, gesture = null;
+  let redraw, nextRender;
+  const referenceCloud = demo?.cloud ? decode(demo.cloud) : [];
+  const replayGeometry = {index: -1, captures: null, points: [], delta: []};
+  const decodedDeltas = new WeakMap();
+
+  function applyReplayGeometry(captures, index) {
+    if (replayGeometry.captures === captures && replayGeometry.index === index) return;
+    if (replayGeometry.captures !== captures || replayGeometry.index > index) {
+      replayGeometry.index = -1;
+      replayGeometry.points = [];
+      replayGeometry.captures = captures;
+    }
+    for (let i = replayGeometry.index + 1; i <= index; i++) {
+      const capture = captures[i];
+      if (!decodedDeltas.has(capture)) decodedDeltas.set(capture, decode(capture.delta));
+      replayGeometry.delta = decodedDeltas.get(capture);
+      replayGeometry.points = replayGeometry.points.concat(replayGeometry.delta);
+    }
+    replayGeometry.index = index;
+  }
+  let live = null, source = null, selection = "", snapshots = [], liveEpisodes = [];
+  let liveIndex = 0, subscription = 0;
+  const geometryCache = new Map();
+  let geometryRequest = null, requestedGeometry = null, displayedGeometry = null;
+  let playbackMapWait = null, playbackMapError = null;
+
+  function decode(encoded) {
+    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+    const view = new DataView(bytes.buffer);
+    const points = [];
+    for (let i = 0; i + 8 < bytes.length; i += 9) {
+      points.push([
+        view.getInt16(i, true) / 100, view.getInt16(i + 2, true) / 100,
+        view.getInt16(i + 4, true) / 100, bytes[i + 6], bytes[i + 7], bytes[i + 8],
+      ]);
+    }
+    return points;
+  }
+
+  function status(key, state, ...args) {
+    mode = [key, state];
+    modeArgs = args;
+    by("mode").dataset.state = state;
+    by("mode").lastElementChild.textContent = t(key, ...args);
+  }
+
+  function applyLanguage() {
+    root.lang = language === "zh" ? "zh-CN" : "en";
+    if (document.documentElement) document.documentElement.lang = root.lang;
+    document.title = "GN-Matrix · " + t("title");
+    by("language").value = language;
+    root.querySelectorAll("[data-copy]").forEach(node => { node.textContent = t(node.dataset.copy); });
+    [root, ...root.querySelectorAll("[data-a11y]")].forEach(node => {
+      node.setAttribute("aria-label", t(node.dataset.a11y));
+    });
+    by("play").textContent = t(playing ? "pause" : "play");
+    by("expand").textContent = t(by("expand").getAttribute("aria-expanded") === "true" ? "collapse" : "expand");
+    status(...mode, ...modeArgs);
+    setOptions(live ? liveEpisodes : routes, live ? selection : route?.episode);
+    if (live && snapshots.length) drawLiveEvents();
+    else if (route) drawDemoEvents();
+    paintState();
+  }
+
+  function samplePath(path, end, start = 0) {
+    const indices = [];
+    const stride = Math.max(1, Math.floor((end - start) / 450));
+    for (let i = start; i < end; i += stride) indices.push(i);
+    indices.push(end);
+    return indices.map(index => [path[index][1], path[index][2], 0.10]);
+  }
+
+  function demoState() {
+    const index = Math.round(demoStep / 3);
+    const [step, x, y, yaw] = route.path[index];
+    const cutoff = route.path.length - 1;
+    const executed = samplePath(route.path, index);
+    const teacher = samplePath(route.path, Math.min(index + 48, cutoff), index);
+    const [past, capture, priorCapture] = demo.synthetic ? (() => {
+      const i = route.captures.findLastIndex(item => item.step <= step);
+      applyReplayGeometry(route.captures, i);
+      return [route.captures.slice(Math.max(0, i - 7), i + 1).map(item => [item.step, item.rgb]),
+        route.captures[i], route.captures[i - 1]];
+    })() : [route.frames.filter(item => item[0] <= step).slice(-8), null, null];
+    const history = past.map(([id, url], i) => ({
+      label: "s" + id, step: id, url, current: id === step, recent: i === past.length - 1,
+      detailKey: demo.synthetic ? "simulatedRgb" : "referenceRgb",
+    }));
+    const preview = (capture?.preview ?? []).map(item => {
+      const match = route.captures[item.match];
+      return {
+        ...item,
+        observed: match ? {url: match.rgb, step: match.step, detailKey: "simulatedRgb",
+          distanceM: item.distanceM, yawErrorDeg: item.yawErrorDeg} : null,
+      };
+    });
+    const future = capture
+      ? [route.path[Math.round(capture.step / 3)].slice(1, 3).concat(.1), ...preview.filter(item => item.pos).map(item => item.pos)]
+      : [];
+    return {
+      episode: route.episode, step, query: capture?.query, prompt: route.prompt,
+      ego: [x, y, yaw], goal: route.path.at(-1).slice(1, 3),
+      paths: {executed, teacher, preview: future}, bounds: demo.bounds,
+      map: capture ? {backend: "RGB-D", step: capture.step, rev: capture.mapRev, added: capture.added} : null,
+      observation: history.at(-1),
+      input: {query: capture?.query, step: capture?.step, history, preview, sourceQuery: capture?.sourceQuery,
+        sourceStep: priorCapture?.step, mapRev: capture?.mapRev, minCoverage: demo.minCoverage, demo: true},
+      phase: index === cutoff ? "replayEnd" : "phaseDemo", route: route.route,
+      event: replayEvents.findLast(event => event.at <= step),
+    };
+  }
+
+  function fit(target) {
+    const rect = target.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, rect.width), h = Math.max(1, rect.height);
+    const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+    if (target.width !== cw || target.height !== ch) {
+      target.width = cw;
+      target.height = ch;
+    }
+    const ctx = target.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return {ctx, w, h};
+  }
+
+  function paint(target, bird) {
+    const {ctx, w, h} = fit(target);
+    const bg = ctx.createRadialGradient(w * .53, h * .46, 2, w * .53, h * .46, Math.max(w, h) * .68);
+    bg.addColorStop(0, bird ? "#172335" : "#162538");
+    bg.addColorStop(1, "#090f19");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    if (!frame?.bounds) {
+      ctx.fillStyle = "#bfccdf";
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(t("noCoordinates"), w / 2, h / 2);
+      return;
+    }
+    const [x1, y1, x2, y2] = frame.bounds;
+    const [rx, ry] = frame.ego ?? [0, 0];
+    const centX = following && !bird ? rx : (x1 + x2) / 2;
+    const centY = following && !bird ? ry : (y1 + y2) / 2;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    const st = Math.sin(tilt), ct = Math.cos(tilt);
+    const width = x2 - x1, height = y2 - y1;
+    const scale = bird
+      ? Math.min((w - 34) / width, (h - 73) / height)
+      : zoom * Math.min((w - 29) / (width * Math.abs(cos) + height * Math.abs(sin)),
+        (h - 51) / ((width * Math.abs(sin) + height * Math.abs(cos)) * st + 2.1));
+    function project(a) {
+      const x = a[0] - centX, y = a[1] - centY, z = a[2] ?? 0;
+      if (bird) return [w * .5 + scale * x, h * .45 - scale * y, 0];
+      const away = y * cos - x * sin;
+      return [w * .5 + scale * (x * cos + y * sin),
+        h * .49 - scale * (away * st + z * ct), -away * ct + z * st];
+    }
+    function path(points, color, width, dashes = [], offset = 0) {
+      if (!points?.length) return;
+      ctx.beginPath();
+      for (let i = 0; i < points.length; i++) {
+        const [px, py] = project(points[i]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.setLineDash(dashes);
+      ctx.lineDashOffset = offset;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    const interval = Math.max(1, Math.ceil(Math.max(width, height) / 16));
+    for (let x = Math.ceil(x1 / interval) * interval; x < x2; x += interval) {
+      path([[x, y1, 0], [x, y2, 0]], "#2a3d54", .55);
+    }
+    for (let y = Math.ceil(y1 / interval) * interval; y < y2; y += interval) {
+      path([[x1, y, 0], [x2, y, 0]], "#2a3d54", .55);
+    }
+    path([[x1,y1],[x2,y1],[x2,y2],[x1,y2],[x1,y1]], "#526781", .85);
+
+    const points = frame.input?.demo
+      ? demo.synthetic ? replayGeometry.points : referenceCloud
+      : displayedGeometry?.points ?? [];
+    const highlights = frame.input?.demo && demo.synthetic
+      ? replayGeometry.delta : displayedGeometry?.delta ?? [];
+    const dots = [];
+    const spacing = Math.max(1, Math.ceil(points.length / 33000));
+    for (let i = 0; i < points.length; i += spacing) {
+      const p = points[i];
+      if (bird && (p[2] < .22 || p[2] > 1.43)) continue;
+      const [px, py, z] = project(p);
+      if (px < 0 || px >= w || py < 0 || py >= h) continue;
+      dots.push([px, py, z, p]);
+    }
+    if (!bird) dots.sort((a, b) => a[2] - b[2]);
+    const dot = bird ? 1.25 : Math.max(1.35, Math.min(3.05, scale / 11));
+    for (const [px, py, , p] of dots) {
+      ctx.globalAlpha = bird ? .34 : .82;
+      ctx.fillStyle = bird ? "#91a8c5" : "rgb(" + (p[3] * .78 + 39) + "," + (p[4] * .82 + 42) + "," + (p[5] * .87 + 48) + ")";
+      ctx.fillRect(px, py, dot, dot);
+    }
+    ctx.fillStyle = "#81f5e0";
+    ctx.globalAlpha = bird ? .55 : .91;
+    for (const p of highlights) {
+      if (bird && (p[2] < .22 || p[2] > 1.43)) continue;
+      const [px, py] = project(p);
+      ctx.fillRect(px, py, dot + .45, dot + .45);
+    }
+    ctx.globalAlpha = 1;
+
+    for (const key of ["executed", "teacher", "preview"]) {
+      if (!layers[key]) continue;
+      const points = frame.paths?.[key];
+      const offset = key === "teacher" ? 2 : 0;
+      path(points, "#091019", key === "executed" ? 5 : 3.6, lineDash[key], offset);
+      path(points, palette[key], 2.35, lineDash[key], offset);
+    }
+    function point(p, label, color, radius) {
+      if (!p) return;
+      const [x, y] = project(p);
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, 2 * Math.PI);
+      ctx.fillStyle = "#111927";
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+      if (label) {
+        ctx.font = "10px ui-monospace, monospace";
+        ctx.strokeStyle = "#091019";
+        ctx.lineWidth = 3;
+        ctx.strokeText(label, x + 8, y - 7);
+        ctx.fillStyle = color;
+        ctx.fillText(label, x + 8, y - 7);
+      }
+    }
+    const start = frame.paths?.executed?.[0];
+    if (bird) point(start, t("start"), palette.executed, 3.2);
+    point(frame.goal, bird ? t("goal") : "", "#dbe8fd", 4.0);
+    if (selectedCamera) point(selectedCamera, "Preview", palette.preview, 5.5);
+    if (frame.ego) {
+      const pose = [rx, ry, bird ? 0 : .18];
+      const [px, py] = project(pose);
+      const [hx, hy] = project([rx + Math.cos(frame.ego[2]), ry + Math.sin(frame.ego[2]), pose[2]]);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.atan2(hy - py, hx - px));
+      ctx.beginPath();
+      ctx.moveTo(9, 0); ctx.lineTo(-6, -5); ctx.lineTo(-3, 0); ctx.lineTo(-6, 5);
+      ctx.closePath();
+      ctx.fillStyle = "#b7ffeb";
+      ctx.strokeStyle = "#0a1723";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillStyle = "#bdffeb";
+      ctx.strokeStyle = "#0a1723";
+      ctx.lineWidth = 3;
+      ctx.strokeText("Ego", px + 9, py + 14);
+      ctx.fillText("Ego", px + 9, py + 14);
+    }
+    if (bird && scale > 0) {
+      const meters = scale * 2 < w * .26 ? 2 : 1;
+      const x = w - scale * meters - 13, y = 24;
+      ctx.strokeStyle = "#a8b8d0"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(w - 13, y); ctx.stroke();
+      ctx.fillStyle = "#c1cde0"; ctx.font = "10px sans-serif"; ctx.fillText(meters + " m", x, y - 4);
+    }
+  }
+
+  function schedulePaint() {
+    if (redraw) return;
+    redraw = requestAnimationFrame(() => {
+      redraw = null;
+      paint(canvas, false);
+      paint(by("bev"), true);
+    });
+  }
+
+  function showFrame(item, label) {
+    by("frame-title").textContent = label || item.label || t("inputFrame");
+    by("frame-info").textContent = [Number.isInteger(item.step) ? t("steps", item.step) : "", describe(item)]
+      .filter(Boolean).join(" · ") || t("capturedFrame");
+    const visible = Boolean(item.url) && item.valid !== false;
+    by("frame-image").hidden = !visible;
+    if (visible) by("frame-image").src = item.url;
+    if (!dialog.open) dialog.showModal();
+  }
+
+  function frameMedium(item) {
+    const medium = document.createElement(item?.url && item.valid !== false ? "img" : "span");
+    if (medium instanceof HTMLImageElement) {
+      medium.alt = "";
+      medium.loading = "lazy";
+      medium.src = item.url;
+    } else {
+      medium.className = "missing";
+    }
+    return medium;
+  }
+
+  function activePreview() {
+    const items = frame?.input?.preview ?? [];
+    return items.find((item, i) => (item.slot ?? i) === selectedSlot)
+      ?? items.find(item => item.valid !== false && item.url) ?? items[0];
+  }
+
+  function renderComparison() {
+    const candidate = activePreview();
+    const associated = candidate?.observed;
+    const items = [
+      {role: "ego", title: frame?.observation && frame.observation.step !== frame.step ? "egoRecent" : "egoNow",
+        frame: frame?.observation, empty: "noObs"},
+      {role: "candidate", title: "candidate", frame: candidate, empty: candidate?.valid === false
+        ? candidate.detailKey ?? "invalid" : !live && !demo?.synthetic ? "noPreviewReference" : "noCandidate"},
+      {role: "arrived", title: "arrival", frame: associated, empty: frame?.input?.demo && !demo?.synthetic ? "noMatchReference" : "noMatch"},
+    ];
+    const grid = by("compare-grid");
+    const signature = JSON.stringify([language, items]);
+    if (grid.dataset.signature === signature) return;
+    grid.dataset.signature = signature;
+    by("compare-meta").textContent = candidate ? [
+      candidate.label, Number.isInteger(candidate.targetStep) ? t("steps", candidate.targetStep) : "",
+      associated ? [Number.isFinite(associated.distanceM) ? number(associated.distanceM) + " m" : "",
+        Number.isFinite(associated.yawErrorDeg) ? number(associated.yawErrorDeg) + "°" : ""].filter(Boolean).join(" / ") : "",
+      describe(candidate),
+    ].filter(Boolean).join(" · ") : "";
+    grid.replaceChildren();
+    for (const item of items) {
+      const card = document.createElement("div");
+      card.className = "compare-item";
+      card.dataset.role = item.role;
+      const box = document.createElement("figure");
+      const visual = document.createElement("div");
+      visual.className = "compare-image";
+      const medium = frameMedium(item.frame);
+      const loaded = medium instanceof HTMLImageElement;
+      const title = t(item.title);
+      if (loaded) {
+        const enlarge = document.createElement("button");
+        enlarge.type = "button";
+        enlarge.setAttribute("aria-label", title + " · " + t("inspectFrame"));
+        enlarge.addEventListener("click", () => showFrame(item.frame, title));
+        medium.addEventListener("error", () => {
+          const missing = document.createElement("span");
+          missing.className = "compare-empty";
+          missing.textContent = t("missing");
+          enlarge.replaceWith(missing);
+        });
+        enlarge.append(medium);
+        visual.append(enlarge);
+      } else {
+        const message = document.createElement("span");
+        message.className = "compare-empty";
+        message.textContent = t(item.empty);
+        visual.append(medium, message);
+      }
+      const caption = document.createElement("figcaption");
+      const name = document.createElement("strong");
+      const info = document.createElement("span");
+      name.textContent = title;
+      const location = item.frame?.step ?? item.frame?.targetStep;
+      if (Number.isInteger(location)) info.textContent = stepText(location);
+      caption.append(name, info);
+      box.append(visual, caption);
+      card.append(box);
+      grid.append(card);
+    }
+  }
+
+  function renderFrames(name, items) {
+    const strip = by(name);
+    const signature = JSON.stringify([language, items]);
+    if (strip.dataset.signature === signature) return;
+    strip.dataset.signature = signature;
+    strip.replaceChildren();
+    if (!items?.length) {
+      const message = document.createElement("div");
+      message.className = "empty";
+      message.textContent = t(name === "preview" && frame?.input?.demo && !demo.synthetic ? "noPreviewReference" : "noInputs");
+      strip.append(message);
+      return;
+    }
+    items.forEach((item, index) => {
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = "frame-tile";
+      tile.classList.toggle("primary", Boolean(item.current || item.recent));
+      tile.classList.toggle("proxy", Boolean(item.proxy));
+      tile.setAttribute("aria-label", item.label + " · " + (describe(item) || t(item.valid === false ? "invalid" : "inspectFrame")));
+      const isPreview = name === "preview";
+      if (isPreview) tile.setAttribute("aria-pressed", String(item === activePreview()));
+      const medium = frameMedium(item);
+      const label = document.createElement("span");
+      label.className = "frame-label";
+      label.textContent = [item.label, item.current ? t("current") : item.recent ? t("recent") :
+        item.valid === false ? t("invalid") : "", Number.isFinite(item.coverage) ? percent(item.coverage) : ""]
+        .filter(Boolean).join(" · ");
+      if (medium instanceof HTMLImageElement) {
+        medium.addEventListener("error", () => {
+          const missing = document.createElement("span");
+          missing.className = "missing";
+          medium.replaceWith(missing);
+          label.textContent = item.label + " · " + t("missing");
+        });
+      }
+      tile.append(medium, label);
+      tile.addEventListener("click", () => {
+        if (isPreview) {
+          selectedSlot = item.slot ?? index;
+          strip.querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed", String(button === tile)));
+          selectedCamera = item.pos ?? null;
+          renderComparison();
+        } else {
+          showFrame(item);
+        }
+        schedulePaint();
+      });
+      strip.append(tile);
+    });
+  }
+
+  function drawEvents(events, max, seek) {
+    const sig = JSON.stringify([language, events, max]);
+    if (timeline.dataset.signature === sig) return;
+    timeline.dataset.signature = sig;
+    timeline.replaceChildren();
+    for (const event of events) {
+      const mark = document.createElement("button");
+      mark.type = "button";
+      mark.className = "event";
+      mark.dataset.kind = ["error", "astar_failed"].includes(event.kind) ? "error" : event.kind;
+      mark.style.left = (max ? (event.at / max * 100) : 0) + "%";
+      mark.textContent = ["error", "astar_failed"].includes(event.kind) ? "▲" : "◆";
+      mark.title = [stepText(event.step ?? event.at), formatEvent(event)].join(" · ");
+      mark.setAttribute("aria-label", mark.title);
+      mark.addEventListener("click", () => seek(event.at));
+      timeline.append(mark);
+    }
+  }
+
+  function formatEvent(event) {
+    return eventTypes.has(event.kind) ? t("event_" + event.kind) : event.label ?? t("eventTitle");
+  }
+
+  function renderEvent(event) {
+    if (!event) {
+      by("event-name").textContent = t("noEventDetails");
+      by("event-detail").textContent = "";
+      return;
+    }
+    const name = [stepText(event.step ?? event.at), formatEvent(event)].join(" · ");
+    const description = [
+      event.detailKey ? t(event.detailKey) : event.detail || event.label,
+      Number.isInteger(event.checkpoints?.reached) && Number.isInteger(event.checkpoints?.total)
+        ? t("checkpoints") + " " + event.checkpoints.reached + "/" + event.checkpoints.total : "",
+      Number.isFinite(event.samples) ? t("savedSamples") + " " + number(event.samples) : "",
+      Number.isFinite(event.durationMs) ? t("stageTime") + " " + number(event.durationMs) + " ms" : "",
+      event.reason ? t("reason") + " " + event.reason : "",
+    ].filter(Boolean).join(" · ");
+    if (by("event-name").textContent !== name) by("event-name").textContent = name;
+    if (by("event-detail").textContent !== description) by("event-detail").textContent = description;
+  }
+
+  function paintMapState() {
+    if (!frame) {
+      by("delta-key").hidden = true;
+      return;
+    }
+    const map = live ? displayedGeometry?.map ?? frame.map : frame.map;
+    const exact = requestedGeometry && geometryCache.get(requestedGeometry.key);
+    const age = live
+      ? (requestedGeometry && displayedGeometry ? requestedGeometry.step - displayedGeometry.step : 0)
+      : (Number.isInteger(map?.step) ? frame.step - map.step : 0);
+    const loadStatus = playbackMapError ? t("playbackMapError")
+      : playbackMapWait ? t("waitingPlaybackMap")
+      : live && requestedGeometry && !exact ? t("loadingMap") : "";
+    by("delta-key").hidden = live ? !displayedGeometry?.delta.length : !map?.added;
+    const description = map ? [
+      map.backend,
+      map.rev == null ? "" : "rev " + map.rev,
+      map.step == null ? "" : stepText(map.step),
+      age > 0 ? t("mapAge", age) : "",
+      Number.isFinite(map.added) ? t("delta") + " +" + number(map.added) : "",
+      loadStatus,
+      exact?.mapUnavailable ? t("noMapAsset") : "",
+      exact?.deltaUnavailable ? t("missingDelta") : "",
+    ].filter(Boolean).join(" · ") : (loadStatus || t("noMap"));
+    by("map-meta").textContent = live ? description : demo.synthetic
+      ? t("simulatedMap") + " · " + description : t("referenceMap");
+  }
+
+  function paintState() {
+    paintMapState();
+    if (!frame) {
+      for (const name of ["step", "map-meta", "plan-meta", "input-meta", "phase", "history-meta", "preview-meta"]) {
+        by(name).textContent = "";
+      }
+      by("policy").hidden = true;
+      by("collection").hidden = true;
+      by("prompt").textContent = t("noEvents");
+      renderFrames("history", null);
+      renderFrames("preview", null);
+      renderComparison();
+      renderEvent(null);
+      schedulePaint();
+      return;
+    }
+    const inputs = frame.input;
+    if (by("prompt").textContent !== frame.prompt) by("prompt").textContent = frame.prompt;
+    by("step").textContent = stepText(frame.step);
+    by("plan-meta").textContent = live
+      ? t("egoExecuted") + " · " + t("query") + " " + (frame.query ?? "—")
+      : t(frame.route) + " · " + number(route.length) + " m · " + t("planDemo");
+    by("input-meta").textContent = !live
+      ? t(demo.synthetic ? "simulatedInputs" : "referenceInputs")
+      : inputs ? t("query") + " #" + inputs.query + " · " + t("steps", inputs.step)
+        + (inputs.mapRev == null ? "" : " · " + t("inputMap") + " rev " + inputs.mapRev) : t("noInputs");
+    by("phase").textContent = frame.phase ? t(frame.phase) : "";
+    by("phase").hidden = !frame.phase;
+    by("collection").hidden = !live || !Number.isInteger(frame.samples);
+    by("collection").textContent = [
+      Number.isInteger(frame.samples) ? t("savedSamples") + " " + number(frame.samples) : "",
+      frame.actionSource ? t(frame.actionSource) : "",
+    ].filter(Boolean).join(" · ");
+    const model = frame.model;
+    by("policy").hidden = !model;
+    if (model) by("policy").textContent = [model.checkpoint || model.name,
+      model.previewTokens === false ? t("previewTokens") + " " + t("tokenOff")
+        : model.previewTokens === true ? t("previewTokens") + " " + t("tokenOn") : "",
+      model.previewTokens === true && typeof model.previewTrained === "boolean"
+        ? t(model.previewTrained ? "trained" : "zeroInit") : "",
+    ].filter(Boolean).join(" · ");
+    by("history-meta").textContent = inputs ? t("frames", inputs.history.length) : "";
+    by("preview-meta").textContent = inputs?.preview.length ? t("valid", inputs.preview.filter(item => item.valid !== false).length, inputs.preview.length)
+      + " · " + t(inputs.demo ? "sourceDemo" : "source") + " "
+      + (Number.isInteger(inputs.sourceQuery) && inputs.sourceQuery >= 0 ? "#" + inputs.sourceQuery : "—")
+      + (Number.isInteger(inputs.sourceStep) && inputs.sourceStep >= 0 ? " / " + stepText(inputs.sourceStep) : "")
+      + (inputs.demo && inputs.mapRev != null ? " · " + t("inputMap") + " rev " + inputs.mapRev : "")
+      : inputs?.demo && !demo.synthetic ? t("noPreviewReference") : "";
+    renderFrames("history", inputs?.history ?? null);
+    renderFrames("preview", inputs?.preview ?? null);
+    renderComparison();
+    renderEvent(frame.event);
+    schedulePaint();
+  }
+
+  function seekDemo(step) {
+    const max = route.path.at(-1)[0];
+    demoStep = Math.round(Math.min(max, Math.max(0, step)) / 3) * 3;
+    range.value = demoStep;
+    frame = demoState();
+    selectedCamera = selectedSlot == null ? null : activePreview()?.pos ?? null;
+    paintState();
+  }
+
+  function advanceLivePlayback() {
+    if (liveIndex >= snapshots.length - 1) {
+      play();
+      return;
+    }
+    const next = snapshots[liveIndex + 1];
+    const waiting = live.loadMap && [frame, next].map(geometryFor).find(geometry => {
+      if (!geometry) return false;
+      const loaded = geometryCache.get(geometry.key);
+      return !loaded || loaded.mapUnavailable || loaded.deltaUnavailable;
+    });
+    if (waiting) {
+      if (geometryCache.has(waiting.key)) {
+        playbackMapError = waiting;
+        play();
+      } else if (playbackMapWait?.key !== waiting.key) {
+        playbackMapWait = waiting;
+        refreshGeometry();
+        paintMapState();
+      }
+      return;
+    }
+    playbackMapWait = null;
+    chooseLive(liveIndex + 1, true);
+  }
+
+  function play() {
+    if (live && !snapshots.length) return;
+    playing = !playing;
+    by("play").textContent = t(playing ? "pause" : "play");
+    clearInterval(timer);
+    if (!playing) {
+      playbackMapWait = null;
+      paintMapState();
+      return;
+    }
+    if (live) {
+      if (playbackMapError) {
+        geometryCache.delete(playbackMapError.key);
+        playbackMapError = null;
+      }
+      chooseLive(liveIndex >= snapshots.length - 1 ? 0 : liveIndex, true);
+      timer = setInterval(advanceLivePlayback, 110);
+      return;
+    }
+    if (demoStep >= route.path.at(-1)[0]) seekDemo(0);
+    timer = setInterval(() => {
+      seekDemo(demoStep + 15);
+      if (demoStep === route.path.at(-1)[0]) play();
+    }, 190);
+  }
+
+  function drawDemoEvents() {
+    drawEvents(replayEvents, route.path.at(-1)[0], at => {
+      if (playing) play();
+      seekDemo(at);
+    });
+  }
+
+  function chooseDemo(episode) {
+    if (playing) play();
+    route = routes.find(item => item.episode === episode);
+    const max = route.path.at(-1)[0];
+    selectedSlot = null;
+    range.max = max;
+    range.step = 3;
+    replayEvents = route.revisits.map(at => ({at, kind: "revisit",
+      detailKey: demo.synthetic ? "example_revisit" : "event_reference"}));
+    if (demo.synthetic) {
+      replayEvents.push(
+        {at: 36, kind: "replan", detailKey: "example_replan", durationMs: 162},
+        {at: Math.round(max * .31 / 3) * 3, kind: "astar_failed", detailKey: "example_astar_failed",
+          checkpoints: {reached: 2, total: 6}, durationMs: 34},
+        {at: Math.round(max * .74 / 3) * 3, kind: "saved", detailKey: "example_saved", samples: 24},
+        {at: max, kind: "finished", detailKey: "example_finished", checkpoints: {reached: 6, total: 6}},
+      );
+    }
+    replayEvents.sort((a, b) => a.at - b.at);
+    drawDemoEvents();
+    const revisit = route.revisits.filter(step => step > max * .14 && step < max * .84).at(-1);
+    seekDemo(revisit ?? max * .48);
+  }
+
+  function drawLiveEvents() {
+    const marks = snapshots.flatMap((entry, at) => entry.event
+      ? [{...entry.event, at, step: entry.step}] : []);
+    drawEvents(marks, snapshots.length - 1, at => chooseLive(at, true));
+  }
+
+  function geometryFor(state) {
+    const map = state?.map;
+    if (!map?.url && !map?.deltaUrl) return null;
+    return {
+      map,
+      key: JSON.stringify([map.url, map.deltaUrl]),
+      step: Number.isInteger(map.step) ? map.step : state.step,
+    };
+  }
+
+  async function loadGeometry(descriptor) {
+    const request = new AbortController();
+    geometryRequest = request;
+    const timeout = setTimeout(() => request.abort(), 8000);
+    const fetchLayer = url => url ? live.loadMap(url, request.signal) : [];
+    const [full, delta] = await Promise.allSettled([
+      fetchLayer(descriptor.map.url), fetchLayer(descriptor.map.deltaUrl),
+    ]);
+    clearTimeout(timeout);
+    if (geometryRequest !== request) return;
+    geometryRequest = null;
+    geometryCache.set(descriptor.key, {
+      ...descriptor,
+      points: full.status === "fulfilled" ? full.value : [],
+      delta: delta.status === "fulfilled" ? delta.value : [],
+      mapUnavailable: full.status === "rejected",
+      deltaUnavailable: delta.status === "rejected",
+    });
+    if (geometryCache.size > 12) {
+      const oldest = [...geometryCache.keys()].find(key => key !== requestedGeometry?.key);
+      geometryCache.delete(oldest);
+    }
+    refreshGeometry();
+    paintMapState();
+    schedulePaint();
+  }
+
+  function refreshGeometry() {
+    requestedGeometry = geometryFor(frame);
+    const exact = requestedGeometry && geometryCache.get(requestedGeometry.key);
+    const hasPoints = geometry => geometry?.points.length || geometry?.delta.length;
+    displayedGeometry = exact && (!exact.mapUnavailable && !exact.deltaUnavailable || hasPoints(exact))
+      ? exact : null;
+    if (requestedGeometry && !displayedGeometry) {
+      for (const geometry of geometryCache.values()) {
+        if (hasPoints(geometry) && geometry.step <= requestedGeometry.step
+          && (!displayedGeometry || geometry.step > displayedGeometry.step)) {
+          displayedGeometry = geometry;
+        }
+      }
+    }
+    if (geometryRequest || !live.loadMap) return;
+    // Complete one immutable revision at a time. While it loads, use the latest
+    // available revision at or before the selected step and coalesce newer requests.
+    const needed = playbackMapWait ?? requestedGeometry;
+    if (needed && !geometryCache.has(needed.key)) {
+      void loadGeometry(needed);
+    } else if (playing && !playbackMapWait) {
+      const upcoming = snapshots.slice(liveIndex + 1, liveIndex + 9).map(geometryFor)
+        .find(geometry => geometry && !geometryCache.has(geometry.key));
+      if (upcoming) void loadGeometry(upcoming);
+    }
+  }
+
+  function chooseLive(index, pinned = false) {
+    if (!snapshots.length) return;
+    const nextIndex = Math.max(0, Math.min(index, snapshots.length - 1));
+    if (nextIndex !== liveIndex) playbackMapError = null;
+    liveIndex = nextIndex;
+    by("latest").hidden = !pinned;
+    range.max = snapshots.length - 1;
+    range.value = liveIndex;
+    by("play").disabled = snapshots.length < 2;
+    const state = snapshots[liveIndex];
+    const lastEvent = snapshots.slice(0, liveIndex + 1).findLast(entry => entry.event);
+    if (!state.paths.executed.length) {
+      const stride = Math.max(1, Math.floor((liveIndex + 1) / 1400));
+      const executed = [];
+      for (let i = 0; i <= liveIndex; i += stride) {
+        const pose = snapshots[i].ego;
+        if (pose) executed.push([pose[0], pose[1], .12]);
+      }
+      if (liveIndex % stride && state.ego) executed.push([state.ego[0], state.ego[1], .12]);
+      frame = {...state, paths: {...state.paths, executed}};
+    } else {
+      frame = {...state};
+    }
+    frame.event = lastEvent ? {...lastEvent.event, step: lastEvent.step} : null;
+    selectedCamera = selectedSlot == null ? null : activePreview()?.pos ?? null;
+    refreshGeometry();
+    drawLiveEvents();
+    paintState();
+  }
+
+  function subscribe(episode) {
+    if (playing) play();
+    const generation = ++subscription;
+    source?.close();
+    if (nextRender) cancelAnimationFrame(nextRender);
+    geometryRequest?.abort();
+    geometryRequest = null;
+    geometryCache.clear();
+    displayedGeometry = null;
+    requestedGeometry = null;
+    playbackMapWait = null;
+    playbackMapError = null;
+    selection = episode;
+    snapshots = [];
+    selectedSlot = null;
+    frame = null;
+    range.max = 0;
+    range.value = 0;
+    by("play").disabled = true;
+    range.step = 1;
+    timeline.replaceChildren();
+    delete timeline.dataset.signature;
+    by("latest").hidden = true;
+    status("waiting", "waiting");
+    paintState();
+    if (!episode) return;
+    source = live.subscribe(episode, state => {
+      if (subscription !== generation || state.episode !== episode || !Number.isInteger(state.seq)
+        || state.seq <= (snapshots.at(-1)?.seq ?? -1)) return;
+      snapshots.push(state);
+      if (nextRender) cancelAnimationFrame(nextRender);
+      nextRender = requestAnimationFrame(() => {
+        nextRender = null;
+        const pinned = !by("latest").hidden;
+        const position = pinned ? snapshots.findIndex(item => item.seq === frame?.seq) : snapshots.length - 1;
+        chooseLive(Math.max(0, position), pinned);
+      });
+    }, (label, state, ...args) => {
+      if (subscription === generation) status(label, state, ...args);
+    });
+  }
+
+  function setOptions(sequences, selected) {
+    const select = by("sequence");
+    const signature = JSON.stringify([language, sequences]);
+    if (select.dataset.signature !== signature) {
+      select.dataset.signature = signature;
+      select.replaceChildren();
+      for (const {episode, route, label} of sequences) {
+        const routeLabel = route ? t(route) : "";
+        select.add(new Option((label || episode) + (routeLabel ? " · " + routeLabel : ""), episode));
+      }
+      select.disabled = sequences.length < 2;
+    }
+    if (selected && select.value !== selected) select.value = selected;
+  }
+
+  by("expand").addEventListener("click", () => {
+    const expanded = by("expand").getAttribute("aria-expanded") !== "true";
+    by("expand").setAttribute("aria-expanded", expanded);
+    by("expand").textContent = t(expanded ? "collapse" : "expand");
+    by("prompt").classList.toggle("compact", !expanded);
+  });
+  by("prompt").classList.add("compact");
+  by("language").addEventListener("change", () => {
+    language = by("language").value;
+    try { localStorage.setItem("gn-loop-language", language); } catch {}
+    applyLanguage();
+  });
+  by("sequence").addEventListener("change", () => {
+    const episode = by("sequence").value;
+    if (live) subscribe(episode);
+    else chooseDemo(episode);
+  });
+  by("play").addEventListener("click", play);
+  by("latest").addEventListener("click", () => {
+    if (playing) play();
+    chooseLive(snapshots.length - 1);
+  });
+  range.addEventListener("input", () => {
+    if (live) {
+      if (playing) play();
+      chooseLive(Number(range.value), true);
+    } else if (route) {
+      if (playing) play();
+      seekDemo(Number(range.value));
+    }
+  });
+  root.querySelectorAll("[data-layer]").forEach(button => {
+    button.addEventListener("click", () => {
+      const key = button.dataset.layer;
+      layers[key] = !layers[key];
+      button.setAttribute("aria-pressed", layers[key]);
+      schedulePaint();
+    });
+  });
+  by("follow").addEventListener("click", () => {
+    following = !following;
+    by("follow").setAttribute("aria-pressed", following);
+    schedulePaint();
+  });
+  by("view").addEventListener("click", () => {
+    angle = -.32; tilt = .73; zoom = 1;
+    following = false;
+    by("follow").setAttribute("aria-pressed", "false");
+    schedulePaint();
+  });
+  canvas.addEventListener("pointerdown", event => {
+    gesture = {id: event.pointerId, x: event.clientX, y: event.clientY};
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("pointermove", event => {
+    if (gesture?.id !== event.pointerId) return;
+    angle += (event.clientX - gesture.x) * .009;
+    tilt = Math.max(.25, Math.min(1.42, tilt + (event.clientY - gesture.y) * .005));
+    gesture = {...gesture, x: event.clientX, y: event.clientY};
+    schedulePaint();
+  });
+  canvas.addEventListener("lostpointercapture", () => { gesture = null; });
+  canvas.addEventListener("wheel", event => {
+    event.preventDefault();
+    zoom = Math.max(.55, Math.min(5, zoom * Math.exp(-event.deltaY * .001)));
+    schedulePaint();
+  }, {passive: false});
+  dialog.addEventListener("close", () => { by("frame-image").removeAttribute("src"); });
+  new ResizeObserver(schedulePaint).observe(by("world"));
+  new ResizeObserver(schedulePaint).observe(by("bev"));
+
+  if (demo && routes.length) {
+    status(demo.synthetic ? "simulation" : "reference", "online");
+    setOptions(routes);
+    chooseDemo(routes[0].episode);
+  } else {
+    by("play").hidden = true;
+    setOptions([]);
+    status("waiting", "waiting");
+    paintState();
+  }
+
+  applyLanguage();
+
+  root.connectLive = (adapter) => {
+    if (playing) play();
+    live = adapter;
+    by("play").hidden = false;
+    by("play").disabled = true;
+    const update = (episodes) => {
+      liveEpisodes = episodes;
+      const requested = new URLSearchParams(location.search).get("episode");
+      const selected = [selection, requested].find(id => episodes.some(item => item.episode === id))
+        ?? episodes[0]?.episode ?? "";
+      setOptions(episodes, selected);
+      if (selected !== selection) subscribe(selected);
+    };
+    adapter.list(update, (label, state, ...args) => status(label, state, ...args));
+  };
+})();
+</script>
+</main><footer style="padding:9px 3px;font:14px system-ui"><a href="https://huggingface.co/datasets/spatialverse/InteriorGS">InteriorGS</a> · Miao et al., ICLR 2026</footer></body></html>

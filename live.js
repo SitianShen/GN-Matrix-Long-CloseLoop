@@ -1,7 +1,15 @@
 (() => {
   const root = document.getElementById("gn-loop-viewer");
-  const safeAsset = (value) => typeof value === "string" && value.startsWith("/assets/")
-    && !value.includes("\\") ? value : null;
+  const recording = JSON.parse(document.getElementById("gn-recording")?.textContent ?? "null");
+  const assetPrefix = new URL(recording ? "./assets/" : "/assets/", location.href).pathname;
+
+  function safeAsset(value) {
+    if (typeof value !== "string" || value.includes("\\")) return null;
+    const path = value.startsWith("/assets/") ? assetPrefix + value.slice(8) : value;
+    if (!path.startsWith(assetPrefix)) return null;
+    const url = new URL(path, location.href);
+    return url.origin === location.origin && url.pathname.startsWith(assetPrefix) ? url.pathname : null;
+  }
   const finite = (tuple, count) => Array.isArray(tuple) && tuple.length >= count
     && tuple.slice(0, count).every(Number.isFinite);
   const cleanFrame = (item) => item && typeof item === "object" ? {
@@ -32,6 +40,46 @@
       state.input = {...state.input, demo: false, history: clean(state.input.history), preview: clean(state.input.preview)};
     }
     return state;
+  }
+
+  async function loadMap(url, signal) {
+    const asset = safeAsset(url);
+    if (!asset) throw Error("Invalid map URL");
+    const reply = await fetch(asset, {signal});
+    if (!reply.ok) throw Error(reply.status);
+    const points = await reply.json();
+    if (!Array.isArray(points)) throw Error("Invalid map points");
+    return points.filter(p => finite(p, 6));
+  }
+
+  if (recording) {
+    root.connectLive({
+      list(update) { update([recording]); },
+
+      subscribe(episode, update, updateStatus) {
+        const request = new AbortController();
+        updateStatus("waitingEvents", "waiting");
+        async function readRecording() {
+          try {
+            const response = await fetch("./replay.json", {signal: request.signal});
+            if (!response.ok) throw Error(response.status);
+            const states = (await response.json()).map(parse);
+            if (!states.at(-1)?.done || states.some(state => state?.episode !== episode)) {
+              throw Error("Invalid replay");
+            }
+            if (request.signal.aborted) return;
+            states.forEach(update);
+            updateStatus("done", "online");
+          } catch {
+            if (!request.signal.aborted) updateStatus("invalidEvent", "stale");
+          }
+        }
+        void readRecording();
+        return {close() { request.abort(); }};
+      },
+      loadMap,
+    });
+    return;
   }
 
   root.connectLive({
@@ -82,13 +130,6 @@
       return {close() { clearInterval(watchdog); events.close(); }};
     },
 
-    async loadMap(url, signal) {
-      if (!safeAsset(url)) throw Error("Invalid map URL");
-      const reply = await fetch(url, {signal});
-      if (!reply.ok) throw Error(reply.status);
-      const points = await reply.json();
-      if (!Array.isArray(points)) throw Error("Invalid map points");
-      return points.filter(p => finite(p, 6));
-    },
+    loadMap,
   });
 })();

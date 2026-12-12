@@ -27,6 +27,23 @@ python3 build_site.py --demo demo/synthetic.json --output dist/index.html
 The file is self-contained. Serve it with any static web host. To select English
 when opening a link, append `?lang=en`.
 
+## Publish a recorded rollout with GitHub Pages
+
+Export a single completed event stream whose images and point clouds are cleared for publication.
+
+```bash
+python3 build_site.py \
+  --replay-events <telemetry>/events/<episode>.jsonl \
+  --assets-dir <telemetry>/assets \
+  --output docs/index.html
+```
+
+The export includes `index.html`, `live.js`, `replay.json`, `.nojekyll`, and only the files referenced by that recording under `docs/assets/`. It keeps the original viewer and uses static HTTP files for playback, including from a project URL such as `/GN-Matrix-Long-CloseLoop/`.
+
+Commit and push `docs/`, then open the repository’s **Settings → Pages**. Choose **Deploy from a branch**, select **main** and **/docs**, and save. GitHub reports the generated URL on the Pages settings screen after deployment. For the current repository, the default address is `https://sitianshen.github.io/GN-Matrix-Long-CloseLoop/`.
+
+Source collection data, model checkpoints, and operational logs belong outside the export. For a live collection, use the server-backed viewer below.
+
 ## 数据采集查看
 
 公开演示使用合成场景与轨迹。通过现有许可获取的 InteriorGS 资源和真实参考回放可在本地使用。生成器、实时 SSE 接口、相机配对与 checkpoint 元数据见[版本接口说明](v1.2.0_代码接口.md)。
