@@ -16,7 +16,8 @@
   const finite = (tuple, count) => Array.isArray(tuple) && tuple.length >= count
     && tuple.slice(0, count).every(Number.isFinite);
   const cleanFrame = (item) => item && typeof item === "object" ? {
-    ...item, url: safeAsset(item.url), pos: finite(item.pos, 3) ? item.pos : null,
+    ...item, url: safeAsset(item.url), displayUrl: safeAsset(item.displayUrl),
+    pos: finite(item.pos, 3) ? item.pos : null,
   } : null;
   const pathNames = ["executed", "preview", "teacher"];
 

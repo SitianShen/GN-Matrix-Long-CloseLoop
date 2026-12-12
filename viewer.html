@@ -2,7 +2,11 @@
   <header class="app-bar">
     <div class="identity"><span class="mark" aria-hidden="true">◈</span><div><h1 data-copy="title">闭环采集台</h1><p id="gn-dataset">GN-Matrix-Long-3000</p></div></div>
     <div class="session-controls">
-      <label class="sr" for="gn-sequence" data-copy="sequence">数据序列</label><select id="gn-sequence"></select>
+      <div class="episode-controls">
+        <label class="episode-field"><span data-copy="sceneId">场景编号</span><select id="gn-scene"></select></label>
+        <label class="episode-field"><span data-copy="routeType">轨迹类型</span><select id="gn-route-type"></select></label>
+        <label class="episode-field"><span data-copy="trajectoryId">轨迹编号</span><select id="gn-trajectory"></select></label>
+      </div>
       <select id="gn-language" aria-label="界面语言" data-a11y="language"><option value="zh">中文</option><option value="en">English</option></select>
       <span class="status" id="gn-mode" role="status"><i></i><span>参考回放</span></span>
     </div>
@@ -122,7 +126,12 @@
   display: grid; place-items: center; width: 35px; height: 36px; font-size: 24px;
   color: #12372f; background: #8be1cf; border-radius: 9px;
 }
-#gn-loop-viewer .session-controls { flex-wrap: wrap; min-width: 0; }
+#gn-loop-viewer .session-controls { align-items: flex-end; flex-wrap: wrap; min-width: 0; }
+#gn-loop-viewer .episode-controls { display: flex; flex-wrap: wrap; gap: 7px; min-width: 0; }
+#gn-loop-viewer .episode-field { display: grid; min-width: 0; gap: 3px; }
+#gn-loop-viewer .episode-field span { color: var(--secondary); font-size: 11px; font-weight: 600; }
+#gn-loop-viewer .episode-field select { min-width: min(100%, 96px); text-overflow: ellipsis; }
+#gn-loop-viewer .session-controls .status { margin-bottom: 4px; }
 #gn-loop-viewer select {
   max-width: 100%; border: 1px solid var(--edge); border-radius: 6px;
   background: var(--panel); padding: 4px 7px;
@@ -210,7 +219,7 @@
 }
 #gn-loop-viewer .frame-tile.primary { border-color: var(--green); }
 #gn-loop-viewer .frame-tile[aria-pressed="true"] { border-color: var(--orange); outline: 1px solid var(--orange); }
-#gn-loop-viewer .frame-tile img, #gn-loop-viewer .missing { display: block; width: 100%; aspect-ratio: 1.62; object-fit: cover; }
+#gn-loop-viewer .frame-tile img, #gn-loop-viewer .missing { display: block; width: 100%; aspect-ratio: 4/3; object-fit: contain; }
 #gn-loop-viewer .frame-tile.proxy img { filter: saturate(.58) contrast(.93); }
 #gn-loop-viewer .missing { background: repeating-linear-gradient(-45deg,#152132,#152132 6px,#1d2c43 6px,#1d2c43 8px); }
 #gn-loop-viewer .frame-label { display: block; padding: 2px 4px; min-height: 19px; font: 10px/15px ui-monospace, monospace; overflow-wrap: anywhere; }
@@ -222,7 +231,7 @@
 #gn-loop-viewer dialog::backdrop { background: #040912c4; }
 #gn-loop-viewer .frame-dialog { padding: 10px; }
 #gn-loop-viewer .dialog-head { justify-content: space-between; margin-bottom: 6px; }
-#gn-loop-viewer .frame-dialog img { display: block; width: min(450px, 72vw); height: auto; max-height: 54vh; object-fit: contain; }
+#gn-loop-viewer .frame-dialog img { display: block; width: min(480px, 72vw); height: auto; max-height: 54vh; object-fit: contain; }
 #gn-loop-viewer .frame-dialog p { margin-top: 7px; overflow-wrap: anywhere; }
 #gn-loop-viewer .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 620px) {
@@ -291,6 +300,7 @@
     item?.detailKey ? t(item.detailKey) : item?.detail,
   ].filter(Boolean).join(" · ");
   const eventTypes = new Set(["revisit", "replan", "astar_failed", "saved", "finished", "error", "recovery"]);
+  const routeTypes = ["branch_backtrack", "alternate_loop", "multiple_revisits"];
   let mode = ["reference", "online"], modeArgs = [];
   let selectedSlot = null;
   let replayEvents = [];
@@ -325,7 +335,7 @@
     replayGeometry.index = index;
   }
   let live = null, source = null, selection = "", snapshots = [], liveEpisodes = [];
-  let liveIndex = -1, subscription = 0, syncIndices = [];
+  let liveIndex = -1, subscription = 0;
   let displayedGeometry = null, pendingLive = null, liveLoadError = false, advanceAt = 0;
   const geometryCache = new Map(), imageCache = new Map();
 
@@ -563,20 +573,14 @@
       ctx.translate(px, py);
       ctx.rotate(Math.atan2(hy - py, hx - px));
       ctx.beginPath();
-      ctx.moveTo(9, 0); ctx.lineTo(-6, -5); ctx.lineTo(-3, 0); ctx.lineTo(-6, 5);
+      ctx.moveTo(6, 0); ctx.lineTo(-4, -3.5); ctx.lineTo(-2, 0); ctx.lineTo(-4, 3.5);
       ctx.closePath();
       ctx.fillStyle = "#b7ffeb";
       ctx.strokeStyle = "#0a1723";
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.fill();
       ctx.restore();
-      ctx.font = "bold 11px sans-serif";
-      ctx.fillStyle = "#bdffeb";
-      ctx.strokeStyle = "#0a1723";
-      ctx.lineWidth = 3;
-      ctx.strokeText("Ego", px + 9, py + 14);
-      ctx.fillText("Ego", px + 9, py + 14);
     }
     if (bird && scale > 0) {
       const meters = scale * 2 < w * .26 ? 2 : 1;
@@ -600,18 +604,22 @@
     by("frame-title").textContent = label || item.label || t("inputFrame");
     by("frame-info").textContent = [Number.isInteger(item.step) ? t("steps", item.step) : "", describe(item)]
       .filter(Boolean).join(" · ") || t("capturedFrame");
-    const visible = Boolean(item.url) && item.valid !== false;
+    const url = frameUrl(item);
+    const visible = Boolean(url) && item.valid !== false;
     by("frame-image").hidden = !visible;
-    if (visible) by("frame-image").src = item.url;
+    if (visible) by("frame-image").src = url;
     if (!dialog.open) dialog.showModal();
   }
 
+  const frameUrl = item => item?.displayUrl ?? item?.url;
+
   function frameMedium(item) {
-    const medium = document.createElement(item?.url && item.valid !== false ? "img" : "span");
+    const url = frameUrl(item);
+    const medium = document.createElement(url && item.valid !== false ? "img" : "span");
     if (medium instanceof HTMLImageElement) {
       medium.alt = "";
       medium.loading = live ? "eager" : "lazy";
-      medium.src = item.url;
+      medium.src = url;
     } else {
       medium.className = "missing";
     }
@@ -785,11 +793,12 @@
   function paintMapState() {
     const map = frame?.map;
     by("delta-key").hidden = live ? !displayedGeometry?.delta.length : !map?.added;
-    const loadStatus = pendingLive ? t("waitingStep", snapshots[syncIndices[pendingLive.index]].step)
+    const loadStatus = pendingLive ? t("waitingStep", snapshots[pendingLive.index].step)
       : liveLoadError ? t("stepLoadError") : "";
     const description = map ? [
       map.backend,
       map.rev == null ? "" : "rev " + map.rev,
+      Number.isInteger(map.points) ? t("mapPoints", number(map.points)) : "",
       live || Number.isInteger(map.step) ? stepText(live ? frame.step : map.step) : "",
       !live && frame.step > map.step ? t("mapAge", frame.step - map.step) : "",
       Number.isFinite(map.added) ? t("delta") + " +" + number(map.added) : "",
@@ -826,7 +835,8 @@
       : t(frame.route) + " · " + number(route.length) + " m · " + t("planDemo");
     by("input-meta").textContent = !live
       ? t(demo.synthetic ? "simulatedInputs" : "referenceInputs")
-      : inputs ? t("query") + " #" + inputs.query + " · " + t("steps", inputs.step)
+      : inputs ? t(inputs.step === frame.step ? "query" : "lastQuery") + " #" + inputs.query
+        + " · " + t("steps", inputs.step)
         + (inputs.mapRev == null ? "" : " · " + t("inputMap") + " rev " + inputs.mapRev)
         : t(frame.done ? "noQueryAtStep" : "noInputs");
     by("phase").textContent = frame.phase ? t(frame.phase) : "";
@@ -851,7 +861,8 @@
       : "";
     by("preview-meta").textContent = inputs?.preview.length
       ? [t("valid", inputs.preview.filter(item => item.valid !== false).length, inputs.preview.length),
-        live ? stepText(frame.step) : previewSource,
+        live ? stepText(inputs.step) : previewSource,
+        inputs.previewDisplay ? t(inputs.previewDisplay) : "",
         inputs.demo && inputs.mapRev != null ? t("inputMap") + " rev " + inputs.mapRev : ""].filter(Boolean).join(" · ")
       : inputs?.demo && !demo.synthetic ? t("noPreviewReference") : "";
     by("preview-meta").title = live ? previewSource : "";
@@ -873,7 +884,7 @@
 
   function advanceLivePlayback() {
     if (pendingLive || performance.now() < advanceAt) return;
-    if (liveIndex >= syncIndices.length - 1) {
+    if (liveIndex >= snapshots.length - 1) {
       play();
       return;
     }
@@ -881,7 +892,7 @@
   }
 
   function play() {
-    if (live && !syncIndices.length) return;
+    if (live && !snapshots.length) return;
     playing = !playing;
     by("play").textContent = t(playing ? "pause" : "play");
     clearInterval(timer);
@@ -895,8 +906,8 @@
     }
     if (live) {
       advanceAt = 0;
-      const fromOverview = live.recorded && by("latest").hidden && liveIndex === latestSyncIndex();
-      const start = fromOverview || liveIndex >= syncIndices.length - 1 ? 0 : Math.max(liveIndex, 0);
+      const fromOverview = live.recorded && by("latest").hidden && liveIndex === latestLiveIndex();
+      const start = fromOverview || liveIndex >= snapshots.length - 1 ? 0 : Math.max(liveIndex, 0);
       void chooseLive(start, true);
       timer = setInterval(advanceLivePlayback, 110);
       return;
@@ -940,12 +951,9 @@
   }
 
   function drawLiveEvents() {
-    const marks = syncIndices.flatMap((rawIndex, at) => {
-      const previous = syncIndices[at - 1] ?? -1;
-      return snapshots.slice(previous + 1, rawIndex + 1).flatMap(entry => entry.event
-        ? [{...entry.event, at, step: entry.step}] : []);
-    });
-    drawEvents(marks, syncIndices.length - 1, at => {
+    const marks = snapshots.flatMap((entry, at) => entry.event
+      ? [{...entry.event, at, step: entry.step}] : []);
+    drawEvents(marks, snapshots.length - 1, at => {
       if (playing) play();
       void chooseLive(at, true);
     });
@@ -981,30 +989,29 @@
   }
 
   function commitLive(index, state, geometry) {
-    const rawIndex = syncIndices[index];
     liveIndex = index;
     displayedGeometry = geometry;
     range.value = index;
     const executed = state.paths.executed.slice();
     if (!executed.length) {
-      const stride = Math.max(1, Math.floor((rawIndex + 1) / 1400));
-      for (let i = 0; i <= rawIndex; i += stride) {
+      const stride = Math.max(1, Math.floor((index + 1) / 1400));
+      for (let i = 0; i <= index; i += stride) {
         const pose = snapshots[i].ego;
         if (pose) executed.push([pose[0], pose[1], .12]);
       }
-      if (rawIndex % stride && state.ego) executed.push([state.ego[0], state.ego[1], .12]);
+      if (index % stride && state.ego) executed.push([state.ego[0], state.ego[1], .12]);
     }
-    const lastEvent = snapshots.slice(0, rawIndex + 1).findLast(entry => entry.event);
+    const lastEvent = snapshots.slice(0, index + 1).findLast(entry => entry.event);
     frame = {...state, paths: {...state.paths, executed},
       event: lastEvent ? {...lastEvent.event, step: lastEvent.step} : null};
     selectedCamera = selectedSlot == null ? null : activePreview()?.pos ?? null;
-    const next = snapshots[syncIndices[index + 1]];
+    const next = snapshots[index + 1];
     advanceAt = performance.now() + 110 * Math.max(1, (next?.step ?? frame.step) - frame.step);
     paintState();
   }
 
   async function chooseLive(index, pinned = false) {
-    if (!syncIndices.length) return;
+    if (!snapshots.length) return;
     by("latest").hidden = !pinned;
     range.value = Math.max(liveIndex, 0);
     if (pendingLive?.index === index && pendingLive.pinned === pinned) return;
@@ -1015,12 +1022,12 @@
       paintMapState();
       return;
     }
-    const raw = snapshots[syncIndices[index]];
-    const state = !raw.input || raw.input.step === raw.step ? raw : {...raw, input: null,
-      paths: {...raw.paths, preview: []}};
+    const raw = snapshots[index];
+    const state = raw.done && raw.input?.step !== raw.step ? {...raw, input: null,
+      paths: {...raw.paths, preview: []}} : raw;
     const {history = [], preview = []} = state.input ?? {};
     const images = [state.observation, ...history, ...preview, ...preview.map(item => item.observed)];
-    const urls = new Set(images.filter(item => item?.url && item.valid !== false).map(item => item.url));
+    const urls = new Set(images.filter(item => item?.valid !== false).map(frameUrl).filter(Boolean));
     const controller = new AbortController();
     const job = {index, pinned, controller};
     pendingLive = job;
@@ -1034,7 +1041,7 @@
       if (pendingLive !== job) return;
       pendingLive = null;
       commitLive(index, state, geometry);
-      if (!pinned && index !== latestSyncIndex()) void chooseLive(latestSyncIndex());
+      if (!pinned && index !== latestLiveIndex()) void chooseLive(latestLiveIndex());
     } catch {
       controller.abort();
       if (pendingLive !== job) return;
@@ -1048,15 +1055,13 @@
     }
   }
 
-  function latestSyncIndex() {
+  function latestLiveIndex() {
     if (live.recorded) {
-      const previewIndex = syncIndices.findLastIndex(rawIndex => {
-        const state = snapshots[rawIndex];
-        return state.input?.step === state.step && state.paths.preview.length > 0;
-      });
+      const previewIndex = snapshots.findLastIndex(state =>
+        state.input?.step === state.step && state.paths.preview.length > 0);
       if (previewIndex >= 0) return previewIndex;
     }
-    return syncIndices.length - 1;
+    return snapshots.length - 1;
   }
 
   function subscribe(episode) {
@@ -1072,7 +1077,6 @@
     displayedGeometry = null;
     selection = episode;
     snapshots = [];
-    syncIndices = [];
     liveIndex = -1;
     selectedSlot = null;
     frame = null;
@@ -1090,35 +1094,73 @@
     source = live.subscribe(episode, state => {
       if (subscription !== generation || state.episode !== episode || !Number.isInteger(state.seq)
         || state.seq <= (snapshots.at(-1)?.seq ?? -1)) return;
-      const rawIndex = snapshots.push(state) - 1;
-      if (state.input && state.input.step !== state.step && !state.done) return;
-      syncIndices.push(rawIndex);
+      snapshots.push(state);
       if (nextRender) cancelAnimationFrame(nextRender);
       nextRender = requestAnimationFrame(() => {
         nextRender = null;
-        range.max = syncIndices.length - 1;
-        by("play").disabled = syncIndices.length < 2;
+        range.max = snapshots.length - 1;
+        by("play").disabled = snapshots.length < 2;
         drawLiveEvents();
-        if (by("latest").hidden && !pendingLive) void chooseLive(latestSyncIndex());
+        if (by("latest").hidden && !pendingLive) void chooseLive(latestLiveIndex());
       });
     }, (label, state, ...args) => {
       if (subscription === generation) status(label, state, ...args);
     });
   }
 
-  function setOptions(sequences, selected) {
-    const select = by("sequence");
-    const signature = JSON.stringify([language, sequences]);
+  function setSelect(id, options, value) {
+    const select = by(id);
+    const signature = JSON.stringify(options);
     if (select.dataset.signature !== signature) {
       select.dataset.signature = signature;
       select.replaceChildren();
-      for (const {episode, route, label} of sequences) {
-        const routeLabel = route ? t(route) : "";
-        select.add(new Option((label || episode) + (routeLabel ? " · " + routeLabel : ""), episode));
+      for (const [key, label, disabled] of options) {
+        const option = new Option(label, key);
+        option.disabled = Boolean(disabled);
+        select.add(option);
       }
-      select.disabled = sequences.length < 2;
+      if (!options.length) select.add(new Option("—", ""));
+      select.disabled = select.options.length === 1 || options.every(([, , disabled]) => disabled);
     }
-    if (selected && select.value !== selected) select.value = selected;
+    if (select.value !== (value ?? "")) select.value = value ?? "";
+  }
+
+  function setOptions(sequences, selected, scene, kind) {
+    const entries = sequences.map(item => {
+      const match = /^(\S+)\/(\d+)(?:\s|$)/.exec(item.label || item.episode)
+        ?? /^(.+?)__(\d+)(?:__|$)/.exec(item.episode);
+      return {...item, scene: match?.[1] ?? (demo?.synthetic ? "exampleScene" : "unclassifiedScene"),
+        trajectory: match?.[2] ?? item.episode, route: item.route || "unclassifiedRoute"};
+    });
+    const current = entries.find(item => item.episode === selected);
+    scene ??= current?.scene ?? entries[0]?.scene;
+    const inScene = entries.filter(item => item.scene === scene);
+    const available = new Set(inScene.map(item => item.route));
+    const types = [...new Set([...routeTypes, ...available])];
+    const preferred = kind ?? current?.route;
+    kind = available.has(preferred) ? preferred : types.find(type => available.has(type));
+    const matching = inScene.filter(item => item.route === kind);
+    const numbers = new Intl.Collator(language, {numeric: true});
+    matching.sort((a, b) => numbers.compare(a.trajectory, b.trajectory));
+    const episode = matching.find(item => item.episode === selected)?.episode ?? matching[0]?.episode ?? "";
+
+    const scenes = [...new Set(entries.map(item => item.scene))].sort(numbers.compare);
+    setSelect("scene", scenes.map(id => [id, t(id)]), scene);
+    setSelect("route-type", types.map(type => [type, t(type), !available.has(type)]), kind);
+    setSelect("trajectory", matching.map(item => {
+      const duplicate = matching.some(other => other !== item && other.trajectory === item.trajectory);
+      const detail = item.label?.split(" · ").slice(1).join(" · ") || item.episode;
+      return [item.episode, duplicate ? item.trajectory + " · " + detail : item.trajectory];
+    }), episode);
+    return episode;
+  }
+
+  function activateEpisode(episode) {
+    if (live) {
+      if (episode !== selection) subscribe(episode);
+    } else if (episode && episode !== route?.episode) {
+      chooseDemo(episode);
+    }
   }
 
   by("expand").addEventListener("click", () => {
@@ -1133,15 +1175,17 @@
     try { localStorage.setItem("gn-loop-language", language); } catch {}
     applyLanguage();
   });
-  by("sequence").addEventListener("change", () => {
-    const episode = by("sequence").value;
-    if (live) subscribe(episode);
-    else chooseDemo(episode);
-  });
+  for (const id of ["scene", "route-type"]) {
+    by(id).addEventListener("change", () => {
+      activateEpisode(setOptions(live ? liveEpisodes : routes, live ? selection : route?.episode,
+        by("scene").value, by("route-type").value));
+    });
+  }
+  by("trajectory").addEventListener("change", () => activateEpisode(by("trajectory").value));
   by("play").addEventListener("click", play);
   by("latest").addEventListener("click", () => {
     if (playing) play();
-    void chooseLive(latestSyncIndex());
+    void chooseLive(latestLiveIndex());
   });
   range.addEventListener("input", () => {
     if (live) {
@@ -1194,8 +1238,7 @@
 
   if (demo && routes.length) {
     status(demo.synthetic ? "simulation" : "reference", "online");
-    setOptions(routes);
-    chooseDemo(routes[0].episode);
+    activateEpisode(setOptions(routes));
   } else {
     by("play").hidden = true;
     setOptions([]);
@@ -1216,8 +1259,7 @@
       const requested = new URLSearchParams(location.search).get("episode");
       const selected = [selection, requested].find(id => episodes.some(item => item.episode === id))
         ?? episodes[0]?.episode ?? "";
-      setOptions(episodes, selected);
-      if (selected !== selection) subscribe(selected);
+      activateEpisode(setOptions(episodes, selected));
     };
     adapter.list(update, (label, state, ...args) => status(label, state, ...args));
   };

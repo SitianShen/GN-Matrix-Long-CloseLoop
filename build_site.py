@@ -18,8 +18,9 @@ def render_fragment(demo="null"):
 
 
 def render_page(demo="null", live=False, recording=None):
-    revision = recording.get("revision") if recording else None
-    live_url = f"./live.js?v={revision}" if revision else "./live.js"
+    # A UI update can reuse the same exported recording and asset revision.
+    client_revision = hashlib.sha256((HERE / "live.js").read_bytes()).hexdigest()[:16] if recording else None
+    live_url = f"./live.js?v={client_revision}" if client_revision else "./live.js"
     client = f'<script defer src="{live_url}"></script>' if live or recording is not None else ""
     credit = ""
     if recording is not None:

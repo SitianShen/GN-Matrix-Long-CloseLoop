@@ -51,10 +51,12 @@ Source collection data, model checkpoints, and operational logs belong outside t
 ## Real collection recordings
 
 Run the private relay with the collector's telemetry directories on the same
-host or through an authorized SSH port forward. The sequence menu uses the
-collector's scene and trajectory names. While a sequence is collecting, new
-states appear in the timeline. A completed sequence can be played or inspected
-from its first recorded state.
+host or through an authorized SSH port forward. Choose a scene ID, route type,
+and trajectory ID from the available captures. Route types without a capture in
+the selected scene are disabled. The original sample label uses the format
+`<scene_id>/<trajectory_id>`. While a sequence is collecting, new states appear
+in the timeline. A completed sequence can be played or inspected from its first
+recorded state.
 
 ```bash
 python3 serve.py --events-dir <telemetry>/events --assets-dir <telemetry>/assets
