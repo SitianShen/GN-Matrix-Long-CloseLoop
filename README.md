@@ -1,6 +1,6 @@
 # GN-Matrix Long · Closed-loop Console
 
-[Open the public replay](https://gn-matrix-long-closeloop.upbeatbasil1024.chatgpt.site) · [English version](https://gn-matrix-long-closeloop.upbeatbasil1024.chatgpt.site/?lang=en)
+[Open the public replay](https://sitianshen.github.io/GN-Matrix-Long-CloseLoop/) · [English version](https://sitianshen.github.io/GN-Matrix-Long-CloseLoop/?lang=en)
 
 The bilingual console links a third-person point cloud, top-down trajectories,
 collection events, and DiT input frames. Select a Preview frame to compare its
@@ -35,10 +35,10 @@ Export a single completed event stream whose images and point clouds are cleared
 python3 build_site.py \
   --replay-events <telemetry>/events/<episode>.jsonl \
   --assets-dir <telemetry>/assets \
-  --output docs/index.html
+  --output <new-export>/index.html
 ```
 
-The export includes `index.html`, `live.js`, `replay.json`, `.nojekyll`, and only the files referenced by that recording under `docs/assets/`. It keeps the original viewer and uses static HTTP files for playback, including from a project URL such as `/GN-Matrix-Long-CloseLoop/`.
+The export includes `index.html`, `live.js`, `replay.json`, `favicon.png`, `.nojekyll`, and the images and point clouds referenced by that recording. Each recording has its own asset URLs so the browser can distinguish successive rollouts of the same episode. Verify the new export, then replace `docs/` with it.
 
 Commit and push `docs/`, then open the repository’s **Settings → Pages**. Choose **Deploy from a branch**, select **main** and **/docs**, and save. GitHub reports the generated URL on the Pages settings screen after deployment. For the current repository, the default address is `https://sitianshen.github.io/GN-Matrix-Long-CloseLoop/`.
 
@@ -46,7 +46,7 @@ Source collection data, model checkpoints, and operational logs belong outside t
 
 ## 数据采集查看
 
-公开演示使用合成场景与轨迹。通过现有许可获取的 InteriorGS 资源和真实参考回放可在本地使用。生成器、实时 SSE 接口、相机配对与 checkpoint 元数据见[版本接口说明](v1.2.0_代码接口.md)。
+公开网页展示已获发布授权的 InteriorGS 实采样本。合成场景仍可在本地运行。生成器、实时 SSE 接口、相机配对与 checkpoint 元数据见[版本接口说明](v1.2.0_代码接口.md)。
 
 ## Real collection recordings
 
@@ -60,5 +60,5 @@ from its first recorded state.
 python3 serve.py --events-dir <telemetry>/events --assets-dir <telemetry>/assets
 ```
 
-The relay serves dataset assets from the supplied local directory. The public
-synthetic replay runs independently of these private assets.
+The relay serves dataset assets from the supplied local directory. GitHub Pages
+serves the selected export as a standalone replay.

@@ -1,6 +1,7 @@
 """Render the standalone bilingual collection console for static hosting."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import shutil
@@ -17,7 +18,9 @@ def render_fragment(demo="null"):
 
 
 def render_page(demo="null", live=False, recording=None):
-    client = '<script defer src="./live.js"></script>' if live or recording is not None else ""
+    revision = recording.get("revision") if recording else None
+    live_url = f"./live.js?v={revision}" if revision else "./live.js"
+    client = f'<script defer src="{live_url}"></script>' if live or recording is not None else ""
     credit = ""
     if recording is not None:
         client += '<link rel="icon" type="image/png" sizes="64x64" href="./favicon.png">'
@@ -49,6 +52,16 @@ def asset_urls(value):
         yield value.removeprefix("/assets/")
 
 
+def version_asset_urls(value, revision):
+    if isinstance(value, dict):
+        return {key: version_asset_urls(item, revision) for key, item in value.items()}
+    if isinstance(value, list):
+        return [version_asset_urls(item, revision) for item in value]
+    if isinstance(value, str) and value.startswith("/assets/"):
+        return f"/assets/{revision}/{value.removeprefix('/assets/')}"
+    return value
+
+
 def export_recording(events, assets, output):
     """Export a finished single-episode recording to a static site directory."""
     with events.open(encoding="utf-8") as source:
@@ -59,6 +72,10 @@ def export_recording(events, assets, output):
     ):
         raise ValueError("Expected a completed recording for this event file")
 
+    # A repeated rollout of the same episode reuses file names. Scope browser
+    # cache entries to this recording so old maps and frames cannot mix in.
+    replay_json = json.dumps(states, ensure_ascii=False, separators=(",", ":"))
+    revision = hashlib.sha256(replay_json.encode("utf-8")).hexdigest()[:16]
     source_root = assets.resolve()
     files = []
     for name in sorted(set(asset_urls(states))):
@@ -69,7 +86,7 @@ def export_recording(events, assets, output):
             or "\\" in name or not source.is_relative_to(source_root) or not source.is_file()
         ):
             raise ValueError(f"Expected an asset belonging to this recording: {name}")
-        files.append((relative, source))
+        files.append((PurePosixPath(revision) / relative, source))
 
     root = output.parent
     root.mkdir(parents=True, exist_ok=True)
@@ -84,8 +101,11 @@ def export_recording(events, assets, output):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
     first = states[0]
-    manifest = {"episode": episode, "label": first.get("episodeLabel"), "route": first.get("route")}
-    (root / "replay.json").write_text(json.dumps(states, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    manifest = {
+        "episode": episode, "label": first.get("episodeLabel"), "route": first.get("route"), "revision": revision,
+    }
+    published = version_asset_urls(states, revision)
+    (root / "replay.json").write_text(json.dumps(published, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     shutil.copyfile(HERE / "live.js", root / "live.js")
     shutil.copyfile(HERE / "favicon.png", root / "favicon.png")
     (root / ".nojekyll").touch()

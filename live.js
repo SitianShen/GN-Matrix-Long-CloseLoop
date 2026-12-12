@@ -61,7 +61,9 @@
         updateStatus("waitingEvents", "waiting");
         async function readRecording() {
           try {
-            const response = await fetch("./replay.json", {signal: request.signal});
+            const replayUrl = new URL("./replay.json", location.href);
+            if (recording.revision) replayUrl.searchParams.set("v", recording.revision);
+            const response = await fetch(replayUrl, {signal: request.signal});
             if (!response.ok) throw Error(response.status);
             const states = (await response.json()).map(parse);
             if (!states.at(-1)?.done || states.some(state => state?.episode !== episode)) {
