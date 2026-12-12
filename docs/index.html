@@ -640,6 +640,13 @@
     const start = frame.paths?.executed?.[0];
     if (bird) point(start, t("start"), palette.executed, 3.2);
     point(frame.goal, bird ? t("goal") : "", "#dbe8fd", 4.0);
+    const preview = layers.preview ? frame.paths?.preview : null;
+    if (preview?.length) {
+      const track = frame.ego ? [[rx, ry, preview[0][2]], ...preview] : preview;
+      path(track, "#091019", 5.4, lineDash.preview);
+      path(track, palette.preview, 2.8, lineDash.preview);
+    }
+    if (layers.preview && selectedCamera) point(selectedCamera, "Preview", palette.preview, 5.5);
     if (frame.ego) {
       const pose = [rx, ry, bird ? 0 : .18];
       const [px, py] = project(pose);
@@ -663,24 +670,6 @@
       ctx.strokeText("Ego", px + 9, py + 14);
       ctx.fillText("Ego", px + 9, py + 14);
     }
-    // Use the recorded coordinates and mark the endpoint in screen space so a
-    // short path stays visible at room scale, even when it projects onto Ego.
-    const preview = layers.preview ? frame.paths?.preview : null;
-    if (preview?.length) {
-      const track = frame.ego ? [[rx, ry, preview[0][2]], ...preview] : preview;
-      path(track, "#091019", 5.4, lineDash.preview);
-      path(track, palette.preview, 2.8, lineDash.preview);
-      const [px, py] = project(preview.at(-1));
-      ctx.beginPath();
-      ctx.arc(px, py, 6, 0, Math.PI * 2);
-      ctx.strokeStyle = "#091019";
-      ctx.lineWidth = 4.2;
-      ctx.stroke();
-      ctx.strokeStyle = palette.preview;
-      ctx.lineWidth = 2.2;
-      ctx.stroke();
-    }
-    if (layers.preview && selectedCamera) point(selectedCamera, "Preview", palette.preview, 5.5);
     if (bird && scale > 0) {
       const meters = scale * 2 < w * .26 ? 2 : 1;
       const x = w - scale * meters - 13, y = 24;
