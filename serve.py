@@ -1,6 +1,7 @@
 """Serve the collection viewer and observe per-episode append-only telemetry."""
 
 import argparse
+import hashlib
 import json
 import mimetypes
 import re
@@ -56,7 +57,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
                     except (OSError, ValueError):
                         continue
                     episodes.append({"episode": path.stem, "label": first.get("episodeLabel"),
-                                     "route": first.get("route")})
+                                     "route": first.get("route"), "assetRevision": self.server.asset_revision})
                 self.send_payload(json.dumps(episodes).encode(), "application/json")
             elif request.path == "/api/events" and self.server.events:
                 name = parse_qs(request.query).get("episode", [""])[0]
@@ -164,6 +165,7 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", args.port), ViewerHandler) as server:
         server.events = args.events_dir.resolve() if args.events_dir else None
         server.assets = args.assets_dir.resolve() if args.assets_dir else None
+        server.asset_revision = hashlib.sha256(str(server.assets).encode()).hexdigest()[:16] if server.assets else None
         server.page = page.encode()
         server.episode = args.episode
         server.comparison = args.comparison.resolve() if args.comparison else None

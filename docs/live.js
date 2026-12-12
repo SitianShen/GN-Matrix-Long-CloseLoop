@@ -2,13 +2,16 @@
   const root = document.getElementById("gn-loop-viewer");
   const recording = JSON.parse(document.getElementById("gn-recording")?.textContent ?? "null");
   const assetPrefix = new URL(recording ? "./assets/" : "/assets/", location.href).pathname;
+  let liveAssetRevision;
 
   function safeAsset(value) {
     if (typeof value !== "string" || value.includes("\\")) return null;
     const path = value.startsWith("/assets/") ? assetPrefix + value.slice(8) : value;
     if (!path.startsWith(assetPrefix)) return null;
     const url = new URL(path, location.href);
-    return url.origin === location.origin && url.pathname.startsWith(assetPrefix) ? url.pathname : null;
+    if (url.origin !== location.origin || !url.pathname.startsWith(assetPrefix)) return null;
+    if (liveAssetRevision) url.searchParams.set("v", liveAssetRevision);
+    return url.pathname + url.search;
   }
   const finite = (tuple, count) => Array.isArray(tuple) && tuple.length >= count
     && tuple.slice(0, count).every(Number.isFinite);
@@ -54,6 +57,7 @@
 
   if (recording) {
     root.connectLive({
+      recorded: true,
       list(update) { update([recording]); },
 
       subscribe(episode, update, updateStatus) {
@@ -91,6 +95,7 @@
           const response = await fetch("/api/episodes", {cache: "no-store"});
           if (!response.ok) throw Error(response.status);
           const episodes = await response.json();
+          liveAssetRevision = episodes[0]?.assetRevision;
           update(episodes);
           if (!episodes.length) updateStatus("waiting", "waiting");
         } catch {

@@ -359,6 +359,7 @@
       node.setAttribute("aria-label", t(node.dataset.a11y));
     });
     by("play").textContent = t(playing ? "pause" : "play");
+    by("latest").textContent = t(live?.recorded ? "latestPreview" : "latest");
     by("expand").textContent = t(by("expand").getAttribute("aria-expanded") === "true" ? "collapse" : "expand");
     status(...mode, ...modeArgs);
     setOptions(live ? liveEpisodes : routes, live ? selection : route?.episode);
@@ -518,7 +519,7 @@
     }
     ctx.globalAlpha = 1;
 
-    for (const key of ["executed", "teacher", "preview"]) {
+    for (const key of ["executed", "teacher"]) {
       if (!layers[key]) continue;
       const points = frame.paths?.[key];
       const offset = key === "teacher" ? 2 : 0;
@@ -547,7 +548,6 @@
     const start = frame.paths?.executed?.[0];
     if (bird) point(start, t("start"), palette.executed, 3.2);
     point(frame.goal, bird ? t("goal") : "", "#dbe8fd", 4.0);
-    if (selectedCamera) point(selectedCamera, "Preview", palette.preview, 5.5);
     if (frame.ego) {
       const pose = [rx, ry, bird ? 0 : .18];
       const [px, py] = project(pose);
@@ -571,6 +571,24 @@
       ctx.strokeText("Ego", px + 9, py + 14);
       ctx.fillText("Ego", px + 9, py + 14);
     }
+    // Use the recorded coordinates and mark the endpoint in screen space so a
+    // short path stays visible at room scale, even when it projects onto Ego.
+    const preview = layers.preview ? frame.paths?.preview : null;
+    if (preview?.length) {
+      const track = frame.ego ? [[rx, ry, preview[0][2]], ...preview] : preview;
+      path(track, "#091019", 5.4, lineDash.preview);
+      path(track, palette.preview, 2.8, lineDash.preview);
+      const [px, py] = project(preview.at(-1));
+      ctx.beginPath();
+      ctx.arc(px, py, 6, 0, Math.PI * 2);
+      ctx.strokeStyle = "#091019";
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+      ctx.strokeStyle = palette.preview;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+    if (layers.preview && selectedCamera) point(selectedCamera, "Preview", palette.preview, 5.5);
     if (bird && scale > 0) {
       const meters = scale * 2 < w * .26 ? 2 : 1;
       const x = w - scale * meters - 13, y = 24;
@@ -888,7 +906,8 @@
     }
     if (live) {
       advanceAt = 0;
-      const start = liveIndex >= syncIndices.length - 1 ? 0 : Math.max(liveIndex, 0);
+      const fromOverview = live.recorded && by("latest").hidden && liveIndex === latestSyncIndex();
+      const start = fromOverview || liveIndex >= syncIndices.length - 1 ? 0 : Math.max(liveIndex, 0);
       void chooseLive(start, true);
       timer = setInterval(advanceLivePlayback, 110);
       return;
@@ -1008,7 +1027,8 @@
       return;
     }
     const raw = snapshots[syncIndices[index]];
-    const state = raw.input?.step === raw.step ? raw : {...raw, input: null};
+    const state = !raw.input || raw.input.step === raw.step ? raw : {...raw, input: null,
+      paths: {...raw.paths, preview: []}};
     const {history = [], preview = []} = state.input ?? {};
     const images = [state.observation, ...history, ...preview, ...preview.map(item => item.observed)];
     const urls = new Set(images.filter(item => item?.url && item.valid !== false).map(item => item.url));
@@ -1025,7 +1045,7 @@
       if (pendingLive !== job) return;
       pendingLive = null;
       commitLive(index, state, geometry);
-      if (!pinned && index < syncIndices.length - 1) void chooseLive(syncIndices.length - 1);
+      if (!pinned && index !== latestSyncIndex()) void chooseLive(latestSyncIndex());
     } catch {
       controller.abort();
       if (pendingLive !== job) return;
@@ -1037,6 +1057,17 @@
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  function latestSyncIndex() {
+    if (live.recorded) {
+      const previewIndex = syncIndices.findLastIndex(rawIndex => {
+        const state = snapshots[rawIndex];
+        return state.input?.step === state.step && state.paths.preview.length > 0;
+      });
+      if (previewIndex >= 0) return previewIndex;
+    }
+    return syncIndices.length - 1;
   }
 
   function subscribe(episode) {
@@ -1079,7 +1110,7 @@
         range.max = syncIndices.length - 1;
         by("play").disabled = syncIndices.length < 2;
         drawLiveEvents();
-        if (by("latest").hidden && !pendingLive) void chooseLive(syncIndices.length - 1);
+        if (by("latest").hidden && !pendingLive) void chooseLive(latestSyncIndex());
       });
     }, (label, state, ...args) => {
       if (subscription === generation) status(label, state, ...args);
@@ -1121,7 +1152,7 @@
   by("play").addEventListener("click", play);
   by("latest").addEventListener("click", () => {
     if (playing) play();
-    void chooseLive(syncIndices.length - 1);
+    void chooseLive(latestSyncIndex());
   });
   range.addEventListener("input", () => {
     if (live) {
@@ -1188,6 +1219,7 @@
   root.connectLive = (adapter) => {
     if (playing) play();
     live = adapter;
+    by("latest").textContent = t(live.recorded ? "latestPreview" : "latest");
     by("play").hidden = false;
     by("play").disabled = true;
     const update = (episodes) => {

@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="A bilingual console for exploring closed-loop navigation, with point-cloud updates, trajectories, and paired camera inputs."><title>GN-Matrix · Closed-loop Console</title><style>html{color-scheme:light dark;background:light-dark(#dfe6ef,#090e18)}body{margin:18px auto;padding:0 11px;max-width:1320px}</style><script defer src="./live.js?v=648105a7d1bfb6a9"></script><link rel="icon" type="image/png" sizes="64x64" href="./favicon.png"><script id="gn-recording" type="application/json">{"episode": "0463_840754__11785__zero-preview", "label": "0463_840754/11785 · Stage-III + zero Preview", "route": "branch_backtrack", "revision": "648105a7d1bfb6a9"}</script></head><body><main><section id="gn-loop-viewer" aria-label="闭环采集台" data-a11y="title">
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="A bilingual console for exploring closed-loop navigation, with point-cloud updates, trajectories, and paired camera inputs."><title>GN-Matrix · Closed-loop Console</title><style>html{color-scheme:light dark;background:light-dark(#dfe6ef,#090e18)}body{margin:18px auto;padding:0 11px;max-width:1320px}</style><script defer src="./live.js?v=2434621746ff1997"></script><link rel="icon" type="image/png" sizes="64x64" href="./favicon.png"><script id="gn-recording" type="application/json">{"episode": "0463_840754__11785__zero-preview", "label": "0463_840754/11785 · Stage-III + zero Preview", "route": "branch_backtrack", "revision": "2434621746ff1997"}</script></head><body><main><section id="gn-loop-viewer" aria-label="闭环采集台" data-a11y="title">
   <header class="app-bar">
     <div class="identity"><span class="mark" aria-hidden="true">◈</span><div><h1 data-copy="title">闭环采集台</h1><p id="gn-dataset">GN-Matrix-Long-3000</p></div></div>
     <div class="session-controls">
@@ -273,7 +273,7 @@
     follow: "跟随 Ego", reset: "复位视角", orbit: "拖动旋转 · 滚轮缩放",
     mapAria: "可旋转的第三视角三维点云地图", bevAria: "俯视 Ego、Preview 和 A* Teacher 轨迹",
     layers: "显示轨迹图层", timeline: "采集时间轴", timeInput: "查看环境步",
-    timelineEvents: "时间轴事件", play: "播放", pause: "暂停", latest: "回到实时",
+    timelineEvents: "时间轴事件", play: "播放", pause: "暂停", latest: "回到实时", latestPreview: "返回最新预览",
     inputs: "DiT 输入帧", history: "历史帧", preview: "预览帧", close: "关闭",
     compareTitle: "Ego 观测与 Preview 对照", compareHelp: "点击下方预览帧切换候选位姿",
     egoNow: "当前 Ego RGB", egoRecent: "最近 Ego RGB", candidate: "Preview 渲染", arrival: "到达后观测",
@@ -317,7 +317,7 @@
     follow: "Follow Ego", reset: "Reset view", orbit: "Drag to orbit · Scroll to zoom",
     mapAria: "Orbitable third-person 3D point cloud", bevAria: "Top-down view of Ego, Preview, and A* Teacher paths",
     layers: "Toggle trajectory layers", timeline: "Collection timeline", timeInput: "Inspect environment step",
-    timelineEvents: "Timeline events", play: "Play", pause: "Pause", latest: "Go live",
+    timelineEvents: "Timeline events", play: "Play", pause: "Pause", latest: "Go live", latestPreview: "Return to latest preview",
     inputs: "DiT inputs", history: "Historical frames", preview: "Preview frames", close: "Close",
     compareTitle: "Ego and Preview comparison", compareHelp: "Select a preview frame below to inspect its viewpoint",
     egoNow: "Current Ego RGB", egoRecent: "Most recent Ego RGB", candidate: "Preview render", arrival: "Observed on arrival",
@@ -451,6 +451,7 @@
       node.setAttribute("aria-label", t(node.dataset.a11y));
     });
     by("play").textContent = t(playing ? "pause" : "play");
+    by("latest").textContent = t(live?.recorded ? "latestPreview" : "latest");
     by("expand").textContent = t(by("expand").getAttribute("aria-expanded") === "true" ? "collapse" : "expand");
     status(...mode, ...modeArgs);
     setOptions(live ? liveEpisodes : routes, live ? selection : route?.episode);
@@ -610,7 +611,7 @@
     }
     ctx.globalAlpha = 1;
 
-    for (const key of ["executed", "teacher", "preview"]) {
+    for (const key of ["executed", "teacher"]) {
       if (!layers[key]) continue;
       const points = frame.paths?.[key];
       const offset = key === "teacher" ? 2 : 0;
@@ -639,7 +640,6 @@
     const start = frame.paths?.executed?.[0];
     if (bird) point(start, t("start"), palette.executed, 3.2);
     point(frame.goal, bird ? t("goal") : "", "#dbe8fd", 4.0);
-    if (selectedCamera) point(selectedCamera, "Preview", palette.preview, 5.5);
     if (frame.ego) {
       const pose = [rx, ry, bird ? 0 : .18];
       const [px, py] = project(pose);
@@ -663,6 +663,24 @@
       ctx.strokeText("Ego", px + 9, py + 14);
       ctx.fillText("Ego", px + 9, py + 14);
     }
+    // Use the recorded coordinates and mark the endpoint in screen space so a
+    // short path stays visible at room scale, even when it projects onto Ego.
+    const preview = layers.preview ? frame.paths?.preview : null;
+    if (preview?.length) {
+      const track = frame.ego ? [[rx, ry, preview[0][2]], ...preview] : preview;
+      path(track, "#091019", 5.4, lineDash.preview);
+      path(track, palette.preview, 2.8, lineDash.preview);
+      const [px, py] = project(preview.at(-1));
+      ctx.beginPath();
+      ctx.arc(px, py, 6, 0, Math.PI * 2);
+      ctx.strokeStyle = "#091019";
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+      ctx.strokeStyle = palette.preview;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+    if (layers.preview && selectedCamera) point(selectedCamera, "Preview", palette.preview, 5.5);
     if (bird && scale > 0) {
       const meters = scale * 2 < w * .26 ? 2 : 1;
       const x = w - scale * meters - 13, y = 24;
@@ -980,7 +998,8 @@
     }
     if (live) {
       advanceAt = 0;
-      const start = liveIndex >= syncIndices.length - 1 ? 0 : Math.max(liveIndex, 0);
+      const fromOverview = live.recorded && by("latest").hidden && liveIndex === latestSyncIndex();
+      const start = fromOverview || liveIndex >= syncIndices.length - 1 ? 0 : Math.max(liveIndex, 0);
       void chooseLive(start, true);
       timer = setInterval(advanceLivePlayback, 110);
       return;
@@ -1100,7 +1119,8 @@
       return;
     }
     const raw = snapshots[syncIndices[index]];
-    const state = raw.input?.step === raw.step ? raw : {...raw, input: null};
+    const state = !raw.input || raw.input.step === raw.step ? raw : {...raw, input: null,
+      paths: {...raw.paths, preview: []}};
     const {history = [], preview = []} = state.input ?? {};
     const images = [state.observation, ...history, ...preview, ...preview.map(item => item.observed)];
     const urls = new Set(images.filter(item => item?.url && item.valid !== false).map(item => item.url));
@@ -1117,7 +1137,7 @@
       if (pendingLive !== job) return;
       pendingLive = null;
       commitLive(index, state, geometry);
-      if (!pinned && index < syncIndices.length - 1) void chooseLive(syncIndices.length - 1);
+      if (!pinned && index !== latestSyncIndex()) void chooseLive(latestSyncIndex());
     } catch {
       controller.abort();
       if (pendingLive !== job) return;
@@ -1129,6 +1149,17 @@
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  function latestSyncIndex() {
+    if (live.recorded) {
+      const previewIndex = syncIndices.findLastIndex(rawIndex => {
+        const state = snapshots[rawIndex];
+        return state.input?.step === state.step && state.paths.preview.length > 0;
+      });
+      if (previewIndex >= 0) return previewIndex;
+    }
+    return syncIndices.length - 1;
   }
 
   function subscribe(episode) {
@@ -1171,7 +1202,7 @@
         range.max = syncIndices.length - 1;
         by("play").disabled = syncIndices.length < 2;
         drawLiveEvents();
-        if (by("latest").hidden && !pendingLive) void chooseLive(syncIndices.length - 1);
+        if (by("latest").hidden && !pendingLive) void chooseLive(latestSyncIndex());
       });
     }, (label, state, ...args) => {
       if (subscription === generation) status(label, state, ...args);
@@ -1213,7 +1244,7 @@
   by("play").addEventListener("click", play);
   by("latest").addEventListener("click", () => {
     if (playing) play();
-    void chooseLive(syncIndices.length - 1);
+    void chooseLive(latestSyncIndex());
   });
   range.addEventListener("input", () => {
     if (live) {
@@ -1280,6 +1311,7 @@
   root.connectLive = (adapter) => {
     if (playing) play();
     live = adapter;
+    by("latest").textContent = t(live.recorded ? "latestPreview" : "latest");
     by("play").hidden = false;
     by("play").disabled = true;
     const update = (episodes) => {
