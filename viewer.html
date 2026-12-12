@@ -293,7 +293,6 @@
   const eventTypes = new Set(["revisit", "replan", "astar_failed", "saved", "finished", "error", "recovery"]);
   let mode = ["reference", "online"], modeArgs = [];
   let selectedSlot = null;
-  let deltaPoints = [], mapDeltaUnavailable = false;
   let replayEvents = [];
   const layers = {executed: true, preview: true, teacher: true};
   const demo = JSON.parse(by("demo-data").textContent);
@@ -327,7 +326,9 @@
   }
   let live = null, source = null, selection = "", snapshots = [], liveEpisodes = [];
   let liveIndex = 0, subscription = 0;
-  let mapPoints = [], currentGeometry = null, geometryRequest, mapUnavailable = false;
+  const geometryCache = new Map();
+  let geometryRequest = null, requestedGeometry = null, displayedGeometry = null;
+  let playbackMapWait = null, playbackMapError = null;
 
   function decode(encoded) {
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
@@ -490,8 +491,9 @@
 
     const points = frame.input?.demo
       ? demo.synthetic ? replayGeometry.points : referenceCloud
-      : mapPoints;
-    const highlights = frame.input?.demo && demo.synthetic ? replayGeometry.delta : deltaPoints;
+      : displayedGeometry?.points ?? [];
+    const highlights = frame.input?.demo && demo.synthetic
+      ? replayGeometry.delta : displayedGeometry?.delta ?? [];
     const dots = [];
     const spacing = Math.max(1, Math.ceil(points.length / 33000));
     for (let i = 0; i < points.length; i += spacing) {
@@ -773,8 +775,36 @@
     if (by("event-detail").textContent !== description) by("event-detail").textContent = description;
   }
 
+  function paintMapState() {
+    if (!frame) {
+      by("delta-key").hidden = true;
+      return;
+    }
+    const map = live ? displayedGeometry?.map ?? frame.map : frame.map;
+    const exact = requestedGeometry && geometryCache.get(requestedGeometry.key);
+    const age = live
+      ? (requestedGeometry && displayedGeometry ? requestedGeometry.step - displayedGeometry.step : 0)
+      : (Number.isInteger(map?.step) ? frame.step - map.step : 0);
+    const loadStatus = playbackMapError ? t("playbackMapError")
+      : playbackMapWait ? t("waitingPlaybackMap")
+      : live && requestedGeometry && !exact ? t("loadingMap") : "";
+    by("delta-key").hidden = live ? !displayedGeometry?.delta.length : !map?.added;
+    const description = map ? [
+      map.backend,
+      map.rev == null ? "" : "rev " + map.rev,
+      map.step == null ? "" : stepText(map.step),
+      age > 0 ? t("mapAge", age) : "",
+      Number.isFinite(map.added) ? t("delta") + " +" + number(map.added) : "",
+      loadStatus,
+      exact?.mapUnavailable ? t("noMapAsset") : "",
+      exact?.deltaUnavailable ? t("missingDelta") : "",
+    ].filter(Boolean).join(" · ") : (loadStatus || t("noMap"));
+    by("map-meta").textContent = live ? description : demo.synthetic
+      ? t("simulatedMap") + " · " + description : t("referenceMap");
+  }
+
   function paintState() {
-    by("delta-key").hidden = !(frame?.map?.added > 0 || frame?.map?.deltaUrl);
+    paintMapState();
     if (!frame) {
       for (const name of ["step", "map-meta", "plan-meta", "input-meta", "phase", "history-meta", "preview-meta"]) {
         by(name).textContent = "";
@@ -792,18 +822,6 @@
     const inputs = frame.input;
     if (by("prompt").textContent !== frame.prompt) by("prompt").textContent = frame.prompt;
     by("step").textContent = stepText(frame.step);
-    const age = Number.isInteger(frame.map?.step) ? frame.step - frame.map.step : null;
-    const description = frame.map
-      ? [frame.map.backend,
-        frame.map.rev == null ? "" : "rev " + frame.map.rev,
-        frame.map.step == null ? "" : stepText(frame.map.step),
-        age > 0 ? t("mapAge", age) : "",
-        Number.isFinite(frame.map.added) ? t("delta") + " +" + number(frame.map.added) : "",
-        mapUnavailable ? t("noMapAsset") : mapDeltaUnavailable ? t("missingDelta") : "",
-      ].filter(Boolean).join(" · ")
-      : t("noMap");
-    by("map-meta").textContent = live ? description : demo.synthetic
-      ? t("simulatedMap") + " · " + description : t("referenceMap");
     by("plan-meta").textContent = live
       ? t("egoExecuted") + " · " + t("query") + " " + (frame.query ?? "—")
       : t(frame.route) + " · " + number(route.length) + " m · " + t("planDemo");
@@ -849,18 +867,49 @@
     paintState();
   }
 
+  function advanceLivePlayback() {
+    if (liveIndex >= snapshots.length - 1) {
+      play();
+      return;
+    }
+    const next = snapshots[liveIndex + 1];
+    const waiting = live.loadMap && [frame, next].map(geometryFor).find(geometry => {
+      if (!geometry) return false;
+      const loaded = geometryCache.get(geometry.key);
+      return !loaded || loaded.mapUnavailable || loaded.deltaUnavailable;
+    });
+    if (waiting) {
+      if (geometryCache.has(waiting.key)) {
+        playbackMapError = waiting;
+        play();
+      } else if (playbackMapWait?.key !== waiting.key) {
+        playbackMapWait = waiting;
+        refreshGeometry();
+        paintMapState();
+      }
+      return;
+    }
+    playbackMapWait = null;
+    chooseLive(liveIndex + 1, true);
+  }
+
   function play() {
     if (live && !snapshots.length) return;
     playing = !playing;
     by("play").textContent = t(playing ? "pause" : "play");
     clearInterval(timer);
-    if (!playing) return;
+    if (!playing) {
+      playbackMapWait = null;
+      paintMapState();
+      return;
+    }
     if (live) {
-      if (liveIndex >= snapshots.length - 1) chooseLive(0, true);
-      timer = setInterval(() => {
-        if (liveIndex >= snapshots.length - 1) play();
-        else chooseLive(liveIndex + 1, true);
-      }, 110);
+      if (playbackMapError) {
+        geometryCache.delete(playbackMapError.key);
+        playbackMapError = null;
+      }
+      chooseLive(liveIndex >= snapshots.length - 1 ? 0 : liveIndex, true);
+      timer = setInterval(advanceLivePlayback, 110);
       return;
     }
     if (demoStep >= route.path.at(-1)[0]) seekDemo(0);
@@ -907,9 +956,75 @@
     drawEvents(marks, snapshots.length - 1, at => chooseLive(at, true));
   }
 
+  function geometryFor(state) {
+    const map = state?.map;
+    if (!map?.url && !map?.deltaUrl) return null;
+    return {
+      map,
+      key: JSON.stringify([map.url, map.deltaUrl]),
+      step: Number.isInteger(map.step) ? map.step : state.step,
+    };
+  }
+
+  async function loadGeometry(descriptor) {
+    const request = new AbortController();
+    geometryRequest = request;
+    const timeout = setTimeout(() => request.abort(), 8000);
+    const fetchLayer = url => url ? live.loadMap(url, request.signal) : [];
+    const [full, delta] = await Promise.allSettled([
+      fetchLayer(descriptor.map.url), fetchLayer(descriptor.map.deltaUrl),
+    ]);
+    clearTimeout(timeout);
+    if (geometryRequest !== request) return;
+    geometryRequest = null;
+    geometryCache.set(descriptor.key, {
+      ...descriptor,
+      points: full.status === "fulfilled" ? full.value : [],
+      delta: delta.status === "fulfilled" ? delta.value : [],
+      mapUnavailable: full.status === "rejected",
+      deltaUnavailable: delta.status === "rejected",
+    });
+    if (geometryCache.size > 12) {
+      const oldest = [...geometryCache.keys()].find(key => key !== requestedGeometry?.key);
+      geometryCache.delete(oldest);
+    }
+    refreshGeometry();
+    paintMapState();
+    schedulePaint();
+  }
+
+  function refreshGeometry() {
+    requestedGeometry = geometryFor(frame);
+    const exact = requestedGeometry && geometryCache.get(requestedGeometry.key);
+    const hasPoints = geometry => geometry?.points.length || geometry?.delta.length;
+    displayedGeometry = exact && (!exact.mapUnavailable && !exact.deltaUnavailable || hasPoints(exact))
+      ? exact : null;
+    if (requestedGeometry && !displayedGeometry) {
+      for (const geometry of geometryCache.values()) {
+        if (hasPoints(geometry) && geometry.step <= requestedGeometry.step
+          && (!displayedGeometry || geometry.step > displayedGeometry.step)) {
+          displayedGeometry = geometry;
+        }
+      }
+    }
+    if (geometryRequest || !live.loadMap) return;
+    // Complete one immutable revision at a time. While it loads, use the latest
+    // available revision at or before the selected step and coalesce newer requests.
+    const needed = playbackMapWait ?? requestedGeometry;
+    if (needed && !geometryCache.has(needed.key)) {
+      void loadGeometry(needed);
+    } else if (playing && !playbackMapWait) {
+      const upcoming = snapshots.slice(liveIndex + 1, liveIndex + 9).map(geometryFor)
+        .find(geometry => geometry && !geometryCache.has(geometry.key));
+      if (upcoming) void loadGeometry(upcoming);
+    }
+  }
+
   function chooseLive(index, pinned = false) {
     if (!snapshots.length) return;
-    liveIndex = Math.max(0, Math.min(index, snapshots.length - 1));
+    const nextIndex = Math.max(0, Math.min(index, snapshots.length - 1));
+    if (nextIndex !== liveIndex) playbackMapError = null;
+    liveIndex = nextIndex;
     by("latest").hidden = !pinned;
     range.max = snapshots.length - 1;
     range.value = liveIndex;
@@ -930,37 +1045,7 @@
     }
     frame.event = lastEvent ? {...lastEvent.event, step: lastEvent.step} : null;
     selectedCamera = selectedSlot == null ? null : activePreview()?.pos ?? null;
-    const map = frame.map?.url;
-    const delta = frame.map?.deltaUrl;
-    const key = JSON.stringify([map, delta]);
-    if (currentGeometry !== key) {
-      geometryRequest?.abort();
-      mapPoints = [];
-      deltaPoints = [];
-      mapUnavailable = false;
-      mapDeltaUnavailable = false;
-      currentGeometry = key;
-      if (live.loadMap && (map || delta)) {
-        geometryRequest = new AbortController();
-        const request = geometryRequest;
-        const loadLayer = (url, isDelta) => {
-          if (!url) return;
-          live.loadMap(url, request.signal).then(points => {
-            if (request.signal.aborted) return;
-            if (isDelta) deltaPoints = points;
-            else mapPoints = points;
-            schedulePaint();
-          }).catch(() => {
-            if (request.signal.aborted) return;
-            if (isDelta) mapDeltaUnavailable = true;
-            else mapUnavailable = true;
-            paintState();
-          });
-        };
-        loadLayer(map, false);
-        loadLayer(delta, true);
-      }
-    }
+    refreshGeometry();
     drawLiveEvents();
     paintState();
   }
@@ -971,13 +1056,15 @@
     source?.close();
     if (nextRender) cancelAnimationFrame(nextRender);
     geometryRequest?.abort();
+    geometryRequest = null;
+    geometryCache.clear();
+    displayedGeometry = null;
+    requestedGeometry = null;
+    playbackMapWait = null;
+    playbackMapError = null;
     selection = episode;
     snapshots = [];
-    mapPoints = [];
-    deltaPoints = [];
     selectedSlot = null;
-    currentGeometry = null;
-    mapUnavailable = false;
     frame = null;
     range.max = 0;
     range.value = 0;
@@ -1111,7 +1198,9 @@
     by("play").disabled = true;
     const update = (episodes) => {
       liveEpisodes = episodes;
-      const selected = episodes.some(item => item.episode === selection) ? selection : episodes[0]?.episode ?? "";
+      const requested = new URLSearchParams(location.search).get("episode");
+      const selected = [selection, requested].find(id => episodes.some(item => item.episode === id))
+        ?? episodes[0]?.episode ?? "";
       setOptions(episodes, selected);
       if (selected !== selection) subscribe(selected);
     };

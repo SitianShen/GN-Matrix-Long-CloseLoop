@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stage-III 闭环对照</title>
+<style>
+:root{color-scheme:dark;background:#10181e;color:#e8eff2;font:15px system-ui,sans-serif;--left:#5edcc2;--right:#ffca76}
+body{max-width:1380px;margin:0 auto;padding:28px max(16px,3vw) 40px}h1{font-size:clamp(1.5rem,3vw,2.15rem);margin:0 0 6px}h2{font-size:1rem;margin:0}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}p{margin:0;color:#a9bbc5}a{color:#b2e9e0;text-underline-offset:4px}button{font:inherit;background:#20313b;color:inherit;border:1px solid #37505c;border-radius:7px;padding:7px 12px;cursor:pointer}button:disabled{opacity:.55;cursor:default}
+section,article{border:1px solid #2d414c;border-radius:10px;background:#14212a;overflow:hidden}.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 15px}.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:#b8c7d0}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;background:var(--color)}
+canvas{display:block;width:100%;height:clamp(225px,37vh,410px);background:#111c24}.controls{padding:10px 15px;display:flex;gap:12px;align-items:center}.controls input{min-width:30px;flex:1}.step{min-width:4.5rem;font-variant-numeric:tabular-nums}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;background:#2d414c;border-top:1px solid #2d414c}.metric{padding:11px 13px;background:#14212a}.metric span{display:block;color:#a9bbc5;font-size:12px;margin-bottom:4px}.metric strong{font-size:1.15rem;font-variant-numeric:tabular-nums}
+.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}figure{margin:0;background:#111c24;aspect-ratio:4/3}img{width:100%;height:100%;object-fit:contain}footer{color:#a9bbc5;margin-top:15px;line-height:1.5}@media(max-width:570px){.views{grid-template-columns:1fr}}
+</style>
+<header><div><h1>Stage-III 闭环对照</h1><p id="status" role="status">等待 Queue A 写入两路采集事件</p></div><a href="/">查看三维地图与输入帧</a></header>
+<section aria-labelledby="top-title">
+  <div class="top"><h2 id="top-title">Ego 俯视轨迹</h2><div class="legend"><span><i class="dot" style="--color:var(--left)"></i>原版 Stage-III</span><span><i class="dot" style="--color:var(--right)"></i>零初始化 Preview（虚线）</span></div></div>
+  <canvas id="map" aria-label="两路实际执行的 Ego 轨迹叠加" role="img"></canvas>
+  <div class="controls"><button id="play" disabled>播放</button><label for="time">步</label><input type="range" id="time" min="0" max="0" value="0" disabled><output class="step" id="step">—</output><button id="live" disabled>最新</button></div>
+  <div class="metrics" aria-live="polite">
+    <div class="metric"><span>当前步位置间距</span><strong id="gap">—</strong></div>
+    <div class="metric"><span>共同步最大位置间距</span><strong id="max-gap">—</strong></div>
+    <div class="metric"><span>最大动作平移差</span><strong id="max-action">—</strong></div>
+    <div class="metric"><span>最大动作转向差</span><strong id="max-yaw">—</strong></div>
+  </div>
+</section>
+<div class="views">
+  <article><div class="top"><h2>原版 Stage-III</h2><a id="original-link" hidden>完整回放</a></div><figure><img id="original-image" alt="原版 Ego 观测" hidden></figure></article>
+  <article><div class="top"><h2>零初始化 Preview</h2><a id="zero-preview-link" hidden>完整回放</a></div><figure><img id="zero-preview-image" alt="零初始化 Preview 的 Ego 观测" hidden></figure></article>
+</div>
+<footer id="summary"></footer>
+<script>
+"use strict";
+const variants = ["original", "zero-preview"];
+const colors = ["#5edcc2", "#ffca76"];
+const states = new Map(variants.map(variant => [variant, []]));
+const streams = new Map();
+const by = id => document.getElementById(id);
+const time = by("time");
+const canvas = by("map");
+const context = canvas.getContext("2d");
+let following = true, playback = null, verified = null;
+const distance = (a, b) => Math.hypot(a[0]-b[0], a[1]-b[1]);
+const meters = value => value === undefined ? "—" : value.toFixed(4) + " m";
+const lastShared = () => Math.min(...variants.map(variant => states.get(variant).length)) - 1;
+
+function paintMap(paths) {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(rect.width*dpr);
+  canvas.height = Math.round(rect.height*dpr);
+  context.setTransform(dpr,0,0,dpr,0,0);
+  const points = paths.flat();
+  if (!points.length) return;
+  const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const scale = Math.min((rect.width-44)/Math.max(1,maxX-minX), (rect.height-44)/Math.max(1,maxY-minY));
+  const project = ([x,y]) => [rect.width/2+(x-(minX+maxX)/2)*scale, rect.height/2-(y-(minY+maxY)/2)*scale];
+  paths.forEach((path,i) => {
+    if (!path.length) return;
+    context.strokeStyle = colors[i]; context.fillStyle = colors[i]; context.lineWidth = i ? 2 : 4;
+    context.setLineDash(i ? [6,6] : []); context.beginPath(); context.moveTo(...project(path[0]));
+    path.slice(1).forEach(p => context.lineTo(...project(p))); context.stroke();
+    context.setLineDash([]); context.beginPath(); context.arc(...project(path.at(-1)), i ? 3 : 5, 0, 2*Math.PI); context.fill();
+  });
+}
+
+function paint() {
+  const shared = lastShared();
+  const lists = variants.map(v => states.get(v));
+  const complete = lists.every(list => list.at(-1)?.done);
+  const heights = lists.map(list => list.at(-1)?.step ?? "—");
+  by("status").textContent = shared < 0 ? `等待两路事件 · 原版 ${heights[0]} · Preview ${heights[1]}`
+    : `${complete ? "采集结束" : "正在采集"} · 原版 ${heights[0]} 步 · Preview ${heights[1]} 步`;
+  time.disabled = by("play").disabled = by("live").disabled = shared < 1;
+  time.max = Math.max(0, shared);
+  if (following) time.value = time.max;
+  const step = Number(time.value);
+  by("step").textContent = shared < 0 ? "—" : `${step} / ${shared}`;
+  const present = lists.map(list => list[step]?.egoWorld);
+  by("gap").textContent = present.every(Boolean) ? meters(distance(...present)) : "—";
+  let maxGap;
+  for (let i=0; i<=shared; i++) maxGap = Math.max(maxGap ?? 0, distance(lists[0][i].egoWorld, lists[1][i].egoWorld));
+  by("max-gap").textContent = meters(verified?.ego_position_max_m ?? maxGap);
+  by("max-action").textContent = meters(verified?.action_xy_max_m);
+  by("max-yaw").textContent = verified ? verified.action_yaw_max_deg.toFixed(4) + "°" : "—";
+  variants.forEach((variant,i) => {
+    const state = lists[i][step];
+    const frame = by(variant+"-image");
+    const url = state?.observation?.url;
+    if (typeof url === "string" && url.startsWith("/assets/")) {
+      if (frame.getAttribute("src") !== url) frame.src = url;
+      frame.hidden = false;
+    }
+  });
+  paintMap(lists.map(list => list.slice(0,step+1).map(s => s.egoWorld)));
+  const totals = verified ? `共同动作查询 ${verified.matched_policy_queries} 次，有效 Preview 查询 ${verified.zero_preview_queries_with_valid_preview} 次。` : "";
+  by("summary").textContent = complete ? `${totals} A* 仅提供训练标签。` : "A* 仅提供训练标签。";
+}
+
+async function discover() {
+  try {
+    const list = await fetch("/api/episodes", {cache:"no-store"}).then(r => r.json());
+    for (const episode of list) {
+      const variant = variants.find(v => episode.episode.endsWith("__"+v));
+      if (!variant || streams.has(variant)) continue;
+      const href = "?"+new URLSearchParams({episode:episode.episode});
+      by(variant+"-link").href = "/"+href;
+      by(variant+"-link").hidden = false;
+      const events = new EventSource("/api/events"+href);
+      streams.set(variant, events);
+      events.onmessage = ({data}) => {
+        const state = JSON.parse(data);
+        const trace = states.get(variant);
+        if (state.variant !== variant || !Array.isArray(state.egoWorld) || !state.egoWorld.every(Number.isFinite)) return;
+        if (state.step === trace.length) trace.push(state);
+        if (state.done) events.close();
+        paint();
+      };
+    }
+    if (!verified && variants.every(variant => states.get(variant).at(-1)?.done)) {
+      const response = await fetch("/api/comparison", {cache:"no-store"});
+      if (response.ok) { verified = await response.json(); paint(); }
+    }
+  } catch { by("status").textContent = "等待采集服务重连"; }
+}
+
+function pause() { clearInterval(playback); playback = null; by("play").textContent = "播放"; }
+time.addEventListener("input", () => { following = false; paint(); });
+by("live").addEventListener("click", () => { pause(); following = true; paint(); });
+by("play").addEventListener("click", () => {
+  if (playback) { pause(); return; }
+  following = false;
+  if (Number(time.value) >= lastShared()) time.value = 0;
+  by("play").textContent = "暂停";
+  playback = setInterval(() => {
+    if (Number(time.value) >= lastShared()) { pause(); return; }
+    time.value = Number(time.value) + 1; paint();
+  }, 150);
+});
+window.addEventListener("resize", paint);
+discover(); setInterval(discover, 3000);
+</script>
+</html>

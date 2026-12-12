@@ -38,11 +38,16 @@ class ViewerHandler(BaseHTTPRequestHandler):
         try:
             if request.path == "/":
                 self.send_payload(self.server.page, "text/html; charset=utf-8")
+            elif request.path == "/compare" and self.server.comparison:
+                self.send_payload((HERE / "compare.html").read_bytes(), "text/html; charset=utf-8")
+            elif request.path == "/api/comparison" and self.server.comparison and self.server.comparison.is_file():
+                self.send_payload(self.server.comparison.read_bytes(), "application/json")
             elif request.path == "/live.js" and self.server.events:
                 self.send_payload((HERE / "live.js").read_bytes(), "text/javascript; charset=utf-8")
             elif request.path == "/api/episodes" and self.server.events:
                 episodes = []
-                for path in sorted(self.server.events.glob("*.jsonl")):
+                matches = [self.server.events / (self.server.episode + ".jsonl")] if self.server.episode else self.server.events.glob("*.jsonl")
+                for path in sorted(matches):
                     if not SAFE_NAME.fullmatch(path.stem) or not path.is_file() or path.is_symlink():
                         continue
                     try:
@@ -64,6 +69,9 @@ class ViewerHandler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def asset(self, name):
+        if self.server.episode and name.partition("/")[0] != self.server.episode:
+            self.send_error(404)
+            return
         path = (self.server.assets / name).resolve()
         if not (
             path.is_relative_to(self.server.assets)
@@ -82,7 +90,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
             shutil.copyfileobj(asset, self.wfile)
 
     def stream(self, name):
-        if not SAFE_NAME.fullmatch(name):
+        if not SAFE_NAME.fullmatch(name) or (self.server.episode and name != self.server.episode):
             self.send_error(404)
             return
         path = self.server.events / (name + ".jsonl")
@@ -140,8 +148,14 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--demo", type=Path, help="Demo JSON from build_demo.py")
     mode.add_argument("--events-dir", type=Path, help="Directory of episode JSONL files")
+    parser.add_argument("--episode", help="Serve only this recorded sequence")
     parser.add_argument("--assets-dir", type=Path, help="Directory of immutable map and frame files")
+    parser.add_argument("--comparison", type=Path, help="Enable paired live replay with this result JSON")
     args = parser.parse_args()
+    if args.episode and (not args.events_dir or not SAFE_NAME.fullmatch(args.episode)):
+        parser.error("--episode requires --events-dir and a valid sequence name")
+    if args.comparison and not args.events_dir:
+        parser.error("--comparison requires --events-dir")
     for path in (args.events_dir, args.assets_dir):
         if path and not path.is_dir():
             parser.error(f"Directory does not exist: {path}")
@@ -151,6 +165,8 @@ def main():
         server.events = args.events_dir.resolve() if args.events_dir else None
         server.assets = args.assets_dir.resolve() if args.assets_dir else None
         server.page = page.encode()
+        server.episode = args.episode
+        server.comparison = args.comparison.resolve() if args.comparison else None
         print(f"Collection viewer: http://127.0.0.1:{server.server_port}", flush=True)
         try:
             server.serve_forever()
