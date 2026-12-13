@@ -27,22 +27,29 @@ python3 build_site.py --demo demo/synthetic.json --output dist/index.html
 The file is self-contained. Serve it with any static web host. To select English
 when opening a link, append `?lang=en`.
 
-## Publish a recorded rollout with GitHub Pages
+## Publish recorded rollouts with GitHub Pages
 
-Export a single completed event stream whose images and point clouds are cleared for publication.
+Build the collection from the verified archive. The archive uses scene ID,
+route type, and trajectory ID as its three directory levels.
 
 ```bash
 python3 build_site.py \
-  --replay-events <telemetry>/events/<episode>.jsonl \
-  --assets-dir <telemetry>/assets \
-  --output <new-export>/index.html
+  --collection-root ../Mem-WNM/data/close_loop \
+  --output dist/close-loop-export/index.html
 ```
 
-The export includes `index.html`, `live.js`, `replay.json`, `favicon.png`, `.nojekyll`, and the images and point clouds referenced by that recording. Each recording has its own asset URLs so the browser can distinguish successive rollouts of the same episode. Verify the new export, then replace `docs/` with it.
+The public viewer offers all archived trajectories and loads each timeline on
+selection. The export includes the observation and Preview images at 360×270
+and losslessly compressed display point clouds. Each published asset URL is
+scoped to its recording revision. The public export contains the replay
+media and events. DAgger training data, full PLY files, model checkpoints, and
+operational logs remain in their project directories.
 
-Commit and push `docs/`, then open the repository’s **Settings → Pages**. Choose **Deploy from a branch**, select **main** and **/docs**, and save. GitHub reports the generated URL on the Pages settings screen after deployment. For the current repository, the default address is `https://sitianshen.github.io/GN-Matrix-Long-CloseLoop/`.
+For a single cleared rollout, use `--replay-events <telemetry>/events/<episode>.jsonl`
+and `--assets-dir <telemetry>/assets` in place of `--collection-root`.
 
-Source collection data, model checkpoints, and operational logs belong outside the export. For a live collection, use the server-backed viewer below.
+Verify the export, replace `docs/`, then commit and push. GitHub Pages deploys
+from `main` and `/docs` at the [public replay link](https://sitianshen.github.io/GN-Matrix-Long-CloseLoop/).
 
 ## 数据采集查看
 
@@ -59,8 +66,8 @@ in the timeline. A completed sequence can be played or inspected from its first
 recorded state.
 
 ```bash
-python3 serve.py --events-dir <telemetry>/events --assets-dir <telemetry>/assets
+python3 serve.py --collection-root ../Mem-WNM/data/close_loop --port 8769
 ```
 
-The relay serves dataset assets from the supplied local directory. GitHub Pages
-serves the selected export as a standalone replay.
+For one collection stream, use `--events-dir` and `--assets-dir`. The relay
+serves native replay assets from the supplied local directory.

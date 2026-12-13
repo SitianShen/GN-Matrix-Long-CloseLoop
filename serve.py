@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from build_site import render_page
+from build_site import collection_sources, render_page
 
 HERE = Path(__file__).resolve().parent
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,159}")
@@ -169,6 +169,7 @@ def main():
     mode.add_argument("--events-dir", type=Path, help="Directory of episode JSONL files")
     mode.add_argument("--telemetry-root", type=Path, action="append",
                       help="Telemetry directory with events/ and assets/. Repeat to show several captures.")
+    mode.add_argument("--collection-root", type=Path, help="Archive containing completed scene/type/id directories")
     parser.add_argument("--episode", help="Serve only this recorded sequence")
     parser.add_argument("--assets-dir", type=Path, help="Directory of immutable map and frame files")
     parser.add_argument("--comparison", type=Path, help="Enable paired live replay with this result JSON")
@@ -177,9 +178,15 @@ def main():
         parser.error("--episode requires --events-dir and a valid sequence name")
     if args.comparison and not args.events_dir:
         parser.error("--comparison requires --events-dir")
-    if args.telemetry_root and args.assets_dir:
-        parser.error("--telemetry-root already supplies its own assets directory")
-    if args.telemetry_root:
+    if (args.telemetry_root or args.collection_root) and args.assets_dir:
+        parser.error("Multi-episode sources supply their own assets directories")
+    if args.collection_root:
+        try:
+            sources = [(telemetry / "events", telemetry / "assets")
+                       for telemetry, _, _ in collection_sources(args.collection_root)]
+        except ValueError as error:
+            parser.error(str(error))
+    elif args.telemetry_root:
         sources = [(root.resolve() / "events", root.resolve() / "assets") for root in args.telemetry_root]
     elif args.events_dir:
         sources = [(args.events_dir.resolve(), args.assets_dir.resolve() if args.assets_dir else None)]
@@ -193,7 +200,7 @@ def main():
     with ThreadingHTTPServer(("127.0.0.1", args.port), ViewerHandler) as server:
         server.sources = sources
         server.assets = args.assets_dir.resolve() if args.assets_dir else None
-        server.multi_telemetry = bool(args.telemetry_root)
+        server.multi_telemetry = bool(args.telemetry_root or args.collection_root)
         roots = [str(assets) for _, assets in sources if assets]
         server.asset_revision = hashlib.sha256(json.dumps(roots).encode()).hexdigest()[:16] if roots else None
         server.page = page.encode()

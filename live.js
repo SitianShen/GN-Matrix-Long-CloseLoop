@@ -46,31 +46,58 @@
     return state;
   }
 
+  async function readPacked(reply) {
+    const buffer = await reply.arrayBuffer();
+    const header = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 2));
+    // Some static hosts decode the body through Content-Encoding before fetch returns it.
+    if (header[0] !== 0x1f || header[1] !== 0x8b) return buffer;
+    const decoded = new Blob([buffer]).stream().pipeThrough(new DecompressionStream("gzip"));
+    return new Response(decoded).arrayBuffer();
+  }
+
   async function loadMap(url, signal) {
     const asset = safeAsset(url);
     if (!asset) throw Error("Invalid map URL");
     const reply = await fetch(asset, {signal});
     if (!reply.ok) throw Error(reply.status);
+    if (new URL(asset, location.href).pathname.endsWith(".bin.gz")) {
+      const packed = new DataView(await readPacked(reply));
+      if (packed.byteLength % 15 !== 0) throw Error("Invalid packed map");
+      const points = [];
+      for (let offset = 0; offset < packed.byteLength; offset += 15) {
+        points.push([
+          packed.getFloat32(offset, true), packed.getFloat32(offset + 4, true),
+          packed.getFloat32(offset + 8, true), packed.getUint8(offset + 12),
+          packed.getUint8(offset + 13), packed.getUint8(offset + 14),
+        ]);
+      }
+      return points;
+    }
     const points = await reply.json();
     if (!Array.isArray(points)) throw Error("Invalid map points");
     return points.filter(p => finite(p, 6));
   }
 
   if (recording) {
+    const episodes = recording.episodes ?? [recording];
     root.connectLive({
       recorded: true,
-      list(update) { update([recording]); },
+      list(update) { update(episodes); },
 
       subscribe(episode, update, updateStatus) {
         const request = new AbortController();
         updateStatus("waitingEvents", "waiting");
         async function readRecording() {
           try {
-            const replayUrl = new URL("./replay.json", location.href);
-            if (recording.revision) replayUrl.searchParams.set("v", recording.revision);
+            const selected = episodes.find(item => item.episode === episode);
+            if (!selected) throw Error("Unknown recording");
+            const replayUrl = new URL(selected.replay ?? "./replay.json", location.href);
+            if (selected.revision) replayUrl.searchParams.set("v", selected.revision);
             const response = await fetch(replayUrl, {signal: request.signal});
             if (!response.ok) throw Error(response.status);
-            const states = (await response.json()).map(parse);
+            const payload = replayUrl.pathname.endsWith(".json.gz")
+              ? JSON.parse(new TextDecoder().decode(await readPacked(response))) : await response.json();
+            const states = payload.map(parse);
             if (!states.at(-1)?.done || states.some(state => state?.episode !== episode)) {
               throw Error("Invalid replay");
             }
